@@ -208,7 +208,7 @@ func TestAccDevicePorts_inlineLifecycle(t *testing.T) {
 
 func TestAccDevicePorts_inlineDefaultTrunk(t *testing.T) {
 	tg := testAccDevicePortsTarget(t)
-	networks, err := testAccGetClient(t).listPortNetworks(t.Context(), "default")
+	networks, err := testAccGetClient(t).ListPortNetworks(t.Context(), "default")
 	require.NoError(t, err)
 	var native string
 	for _, n := range networks {
@@ -255,7 +255,7 @@ func (tg devicePortsTarget) checkResetOnDestroy(port int64) error {
 	if err != nil || e == nil {
 		return err
 	}
-	networks, err := testAccGetClientNoT().listPortNetworks(context.Background(), "default")
+	networks, err := testAccGetClientNoT().ListPortNetworks(context.Background(), "default")
 	if err != nil {
 		return err
 	}
