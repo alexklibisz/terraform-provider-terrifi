@@ -4,9 +4,8 @@ This file provides guidance to coding agents working in this repository.
 
 ## Repository Skills
 
-For UniFi controller API exploration, reverse-engineering, and debugging, read
-[the unifi-api skill](.agents/skills/unifi-api/SKILL.md). It includes endpoint
-references, credential setup, and controller log commands.
+For UniFi controller API exploration and debugging, use the
+[unifi-api skill in terrifi-workspace](https://github.com/alexklibisz/terrifi-workspace/blob/main/skills/unifi-api/SKILL.md).
 
 ## Project Overview
 
