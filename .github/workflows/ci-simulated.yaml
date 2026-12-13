@@ -1,5 +1,12 @@
-# Run for Go source, dependency, workflow, and Docker Compose changes.
-# Manual runs remain available regardless of changed paths.
+# Runs on every pull request, even one that touches none of the paths the rest
+# of the workflow covers, so the required "Main" check always reports. A
+# required check whose workflow never runs stays pending forever and blocks
+# the merge. The `changes` job decides whether anything this workflow tests
+# actually changed; when nothing did, `main` skips itself, and a skipped job
+# counts as passing.
+# Pushes are still filtered to Go source, dependency, workflow, and Docker
+# Compose changes, and manual runs remain available regardless of changed
+# paths.
 name: CI - Simulated
 
 concurrency:
@@ -23,12 +30,6 @@ on:
       - '.github/workflows/**'
   pull_request:
     branches: [main]
-    paths:
-      - '**.go'
-      - 'go.mod'
-      - 'go.sum'
-      - 'testing/simulated/docker-compose.yaml'
-      - '.github/workflows/**'
   # Nightly run on main. The acceptance job pulls a published UniFi controller
   # image, so it can start failing without anything in this repo changing --
   # a new image tag, a controller behaviour change, an upstream base-image
@@ -38,11 +39,56 @@ on:
     - cron: "0 6 * * *"
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      relevant: ${{ steps.non-pr.outputs.relevant || steps.diff.outputs.relevant }}
+    steps:
+      # Push, schedule, and manual runs either already matched the trigger's
+      # own filters or were requested explicitly, so they always count.
+      - name: Count non-pull-request events as relevant
+        id: non-pr
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 1
+        run: echo "relevant=true" >> "$GITHUB_OUTPUT"
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The base commit is all that is needed to list what the pull request
+          # changed, and this job never pushes.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Match changed files against the push trigger's paths
+        id: diff
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 1
+        run: |
+          # Same paths as the push trigger above. `**.go` matches at any depth;
+          # the others are paths relative to the repository root.
+          pattern='\.go$|^go\.(mod|sum)$|^testing/simulated/docker-compose\.yaml$|^\.github/workflows/'
+          # Capture the diff before grepping: this shell runs with pipefail, so
+          # reading `git diff` through a pipe into `grep -q` can fail with
+          # SIGPIPE once grep finds a match and exits.
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          if grep -qE "$pattern" <<<"$changed"; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+          fi
+
   main:
     name: Main
+    needs: changes
     runs-on: ubuntu-latest
-    # Only run cron jobs on the original repository, not on forks.
-    if: github.event_name != 'schedule' || github.repository == 'alexklibisz/terraform-provider-terrifi'
+    # Keep the check reporting on pull requests that change none of the paths
+    # this workflow covers, but skip the expensive work: a skipped job counts
+    # as passing. Only run cron jobs on the original repository, not on forks.
+    if: >-
+      needs.changes.outputs.relevant == 'true' &&
+      (github.event_name != 'schedule' || github.repository == 'alexklibisz/terraform-provider-terrifi')
     steps:
       - name: Checkout
         timeout-minutes: 1
