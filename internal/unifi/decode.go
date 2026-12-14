@@ -110,7 +110,7 @@ func (src DeviceRadioTable) MarshalJSON() ([]byte, error) {
 	if err := json.Unmarshal(b, &fields); err != nil {
 		return nil, err
 	}
-	result := make(map[string]json.RawMessage, len(src.raw)+len(fields))
+	result := make(map[string]json.RawMessage)
 	for k, v := range src.raw {
 		result[k] = v
 	}
