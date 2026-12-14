@@ -261,3 +261,127 @@ func (c *Client) listPortNetworks(ctx context.Context, site string) ([]unifi.Por
 	}
 	return resp.Data, nil
 }
+
+// UniFi Network 11 answers ok to PUT port_overrides:[] but keeps the old
+// array (null is rejected as InvalidPayload), so removing the last overrides
+// never takes effect. A non-empty array is applied, and an entry of only
+// {port_idx, setting_preference: "auto"} is stored as the port's default
+// record (forward all, default LAN native network), without name or VLANs.
+//
+// clearRemovedPortOverrides runs after an empty PUT that should have removed
+// the ports in want that map to nil. It re-reads the device and does nothing
+// if the controller cleared them. Otherwise it sends one non-empty
+// replacement built from that fresh read (see resetRemovedPortOverrides) and
+// verifies every removed port is now absent or at the default record.
+func (c *Client) clearRemovedPortOverrides(ctx context.Context, site, mac string, want map[int64]*portWant) error {
+	d, err := c.GetDevicePorts(ctx, site, mac)
+	if err != nil {
+		return fmt.Errorf("reading device %s after clearing port overrides: %w", mac, err)
+	}
+	if !hasRemovedPortOverride(d.PortOverrides, want) {
+		return nil
+	}
+	networks, err := c.listPortNetworks(ctx, site)
+	if err != nil {
+		return fmt.Errorf("reading port networks: %w", err)
+	}
+	lan, err := defaultLANNetworkID(networks)
+	if err != nil {
+		return err
+	}
+	overrides, err := resetRemovedPortOverrides(d, want)
+	if err != nil {
+		return err
+	}
+	if err := c.PutPortOverrides(ctx, site, d.ID, overrides); err != nil {
+		return fmt.Errorf("resetting port overrides on device %s: %w", mac, err)
+	}
+	if d, err = c.GetDevicePorts(ctx, site, mac); err != nil {
+		return fmt.Errorf("reading device %s after resetting port overrides: %w", mac, err)
+	}
+	for _, e := range d.PortOverrides {
+		idx, err := portIdx(e)
+		if err != nil {
+			return err
+		}
+		if w, managed := want[idx]; managed && w == nil && !isDefaultPortOverride(e, lan) {
+			b, _ := json.Marshal(e)
+			return fmt.Errorf("port %d on device %s kept its override after reset: %s", idx, mac, b)
+		}
+	}
+	return nil
+}
+
+// hasRemovedPortOverride reports whether a port being removed has an entry.
+func hasRemovedPortOverride(overrides []map[string]json.RawMessage, want map[int64]*portWant) bool {
+	return slices.ContainsFunc(overrides, func(e map[string]json.RawMessage) bool {
+		idx, err := portIdx(e)
+		w, managed := want[idx]
+		return err == nil && managed && w == nil
+	})
+}
+
+// resetRemovedPortOverrides drops the removed ports from d's current array,
+// keeping every other entry. If that leaves the array empty, which Network 11
+// would ignore, it resets the lowest removed non-uplink port to auto instead.
+func resetRemovedPortOverrides(d *unifi.DevicePorts, want map[int64]*portWant) ([]map[string]json.RawMessage, error) {
+	out := []map[string]json.RawMessage{}
+	var candidates []int64
+	for _, e := range d.PortOverrides {
+		idx, err := portIdx(e)
+		if err != nil {
+			return nil, err
+		}
+		if w, managed := want[idx]; !managed || w != nil {
+			out = append(out, e)
+			continue
+		}
+		if !slices.ContainsFunc(d.PortTable, func(p unifi.DevicePort) bool { return p.PortIdx == idx && p.IsUplink }) {
+			candidates = append(candidates, idx)
+		}
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("device %s ignored clearing its port overrides, and the only removed ports are uplinks", d.MAC)
+	}
+	idx := slices.Min(candidates)
+	return []map[string]json.RawMessage{{"port_idx": json.RawMessage(fmt.Sprint(idx)), "setting_preference": rawString("auto")}}, nil
+}
+
+// isDefaultPortOverride reports whether e is the record the controller
+// stores for a port reset to auto: setting_preference auto, optionally
+// forward all and the default LAN as native network, and nothing else.
+func isDefaultPortOverride(e map[string]json.RawMessage, defaultLAN string) bool {
+	allowed := map[string]string{"setting_preference": "auto", "forward": "all", "native_networkconf_id": defaultLAN}
+	if _, ok := e["setting_preference"]; !ok {
+		return false
+	}
+	for k, raw := range e {
+		if k == "port_idx" {
+			continue
+		}
+		want, ok := allowed[k]
+		var got string
+		if !ok || json.Unmarshal(raw, &got) != nil || got != want {
+			return false
+		}
+	}
+	return true
+}
+
+// defaultLANNetworkID returns the site's default LAN: the only LAN network
+// without a VLAN.
+func defaultLANNetworkID(networks []unifi.PortNetwork) (string, error) {
+	var ids []string
+	for _, n := range networks {
+		if n.Purpose == "corporate" && !n.VLANEnabled {
+			ids = append(ids, n.ID)
+		}
+	}
+	if len(ids) != 1 {
+		return "", fmt.Errorf("expected one default LAN network without a VLAN, found %d", len(ids))
+	}
+	return ids[0], nil
+}

@@ -9,13 +9,10 @@ import (
 	"github.com/ubiquiti-community/go-unifi/unifi"
 )
 
-var (
-	firewallPolicyFreshNetworkAge = time.Minute
-	firewallPolicySettleDelay     = 3 * time.Second
-	firewallPolicyNow             = time.Now
-)
+var firewallPolicySettleDelay = 3 * time.Second
 
-// settleFreshNetworkPolicy verifies policies matching newly created networks.
+// settleFreshNetworkPolicy verifies policies matching networks this provider
+// created within recentNetworkTTL.
 // The controller can accept a policy and then asynchronously remove its network
 // matches and disable it while processing the network changes. As with port
 // profile tags, verify after the background work and repair the accepted write.
@@ -28,7 +25,7 @@ func (r *firewallPolicyResource) settleFreshNetworkPolicy(ctx context.Context, s
 	if sent.Destination != nil && sent.Destination.MatchingTarget == "NETWORK" {
 		networks = append(networks, sent.Destination.IPs...)
 	}
-	if !anyCreatedWithin(networks, firewallPolicyNow(), firewallPolicyFreshNetworkAge) {
+	if !r.client.recentNetworks.anyRecent(site, networks) {
 		return written, nil
 	}
 

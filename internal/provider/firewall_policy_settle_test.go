@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -62,15 +61,18 @@ func setupPolicySettleTest(t *testing.T) (*policySettleAPI, *firewallPolicyResou
 	server := httptest.NewServer(http.HandlerFunc(api.serveHTTP))
 	t.Cleanup(server.Close)
 	r := &firewallPolicyResource{client: &Client{BaseURL: server.URL, HTTP: newRetryableHTTPClient(false)}}
+	// Both matched networks were created by the provider earlier in the apply.
+	r.client.recentNetworks.record("default", testNetA)
+	r.client.recentNetworks.record("default", testNetB)
 	sent := &unifi.FirewallPolicy{
 		Name: "Network match", Action: "ALLOW", Enabled: true,
 		Source: &unifi.FirewallPolicySource{
 			ZoneID: "zone-src", MatchingTarget: "NETWORK", PortMatchingType: "ANY",
-			IPs: []string{freshNetworkID(time.Now())}, MatchOppositeIPs: true,
+			IPs: []string{testNetA}, MatchOppositeIPs: true,
 		},
 		Destination: &unifi.FirewallPolicyDestination{
 			ZoneID: "zone-dst", MatchingTarget: "NETWORK", PortMatchingType: "ANY",
-			IPs: []string{freshNetworkID(time.Now().Add(-time.Second))},
+			IPs: []string{testNetB},
 		},
 	}
 	schedule := &firewallPolicyScheduleRequest{Mode: "CUSTOM", DateStart: "2026-01-01", DateEnd: "2026-12-31"}
@@ -149,7 +151,7 @@ func TestSettleFreshNetworkPolicySkipsEstablishedAndOtherTargets(t *testing.T) {
 			sent.Source.MatchingTarget = target
 			sent.Destination.MatchingTarget = target
 			if target == "NETWORK" {
-				sent.Source.IPs = []string{freshNetworkID(time.Now().Add(-2 * time.Minute))}
+				sent.Source.IPs = []string{testNetC}
 				sent.Destination.IPs = sent.Source.IPs
 			}
 			got, err := r.settleFreshNetworkPolicy(t.Context(), "default", sent, schedule, written)

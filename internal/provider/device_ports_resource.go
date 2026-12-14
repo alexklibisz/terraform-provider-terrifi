@@ -324,6 +324,12 @@ func (r *devicePortsResource) write(ctx context.Context, site, mac string, want 
 	if err := r.client.PutPortOverrides(ctx, site, d.ID, overrides); err != nil {
 		return "", fmt.Errorf("updating port overrides on device %s: %w", mac, err)
 	}
+	// Network 11 ignores an empty array; check that the removal took effect.
+	if len(overrides) == 0 && hasRemovedPortOverride(d.PortOverrides, want) {
+		if err := r.client.clearRemovedPortOverrides(ctx, site, mac, want); err != nil {
+			return "", err
+		}
+	}
 	return d.ID, nil
 }
 

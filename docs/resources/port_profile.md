@@ -216,7 +216,7 @@ Deleting a network removes it from the exclude lists.
 The controller processes network creation in the background, typically within a few seconds.
 A plan run before this processing finishes may show the network being removed from the profile's tagged networks.
 
-When a profile tags a network created within the last minute, Terrifi waits a few seconds after saving the profile and reads it back.
+When a profile tags a network that Terrifi created within the last minute in the same Terraform run, Terrifi waits a few seconds after saving the profile and reads it back.
 If the controller has excluded that network, Terrifi reapplies the tag selection.
 This applies to profile creation and updates.
 

@@ -626,6 +626,18 @@ func (f *fakePortconfController) handle(w http.ResponseWriter, r *http.Request) 
 		reply(f.networks...)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == "/proxy/network/api/s/default/rest/networkconf" {
+		var network map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&network); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.nextID++
+		network["_id"] = fakeUUIDNetworkID(f.nextID)
+		f.networks = append(f.networks, network)
+		reply(network)
+		return
+	}
 
 	const prefix = "/proxy/network/api/s/default/rest/portconf"
 	if !strings.HasPrefix(r.URL.Path, prefix) {
@@ -760,34 +772,12 @@ func (f *fakePortconfController) runExcludeJob(id string) {
 	f.excludeAfterWrite = nil
 }
 
-// freshNetworkID returns a network ID created at t, as the controller mints
-// them (the first four bytes are the creation time).
-func freshNetworkID(t time.Time) string {
-	return fmt.Sprintf("%08x0000000000000042", t.Unix())
-}
-
-func TestAnyCreatedWithin(t *testing.T) {
-	now := time.Unix(1_800_000_000, 0)
-	for _, tc := range []struct {
-		name string
-		ids  []string
-		want bool
-	}{
-		{"none", nil, false},
-		{"old", []string{testNetA, freshNetworkID(now.Add(-2 * time.Minute))}, false},
-		{"fresh", []string{testNetA, freshNetworkID(now.Add(-5 * time.Second))}, true},
-		{"controller clock ahead", []string{freshNetworkID(now.Add(20 * time.Second))}, true},
-		{"far future", []string{freshNetworkID(now.Add(2 * time.Minute))}, false},
-		{"not an ID", []string{"net-a"}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, anyCreatedWithin(tc.ids, now, time.Minute))
-		})
-	}
-}
+// testFreshNetID is a LAN network that setupSettleTest records as just created
+// by the provider.
+const testFreshNetID = "000000000000000000000042"
 
 // setupSettleTest returns a fake controller whose LAN networks include one
-// created just now, and a trunk model tagging the given networks.
+// the client just created, and a trunk model tagging the given networks.
 func setupSettleTest(t *testing.T, tagged ...string) (*fakePortconfController, *portProfileResource, portProfileResourceModel, []string) {
 	t.Helper()
 	delay := portProfileSettleDelay
@@ -795,7 +785,8 @@ func setupSettleTest(t *testing.T, tagged ...string) (*fakePortconfController, *
 	t.Cleanup(func() { portProfileSettleDelay = delay })
 
 	fake, client := newFakePortconfController(t)
-	fake.networks = append(fake.networks, map[string]any{"_id": freshNetworkID(time.Now()), "purpose": "corporate"})
+	fake.networks = append(fake.networks, map[string]any{"_id": testFreshNetID, "purpose": "corporate"})
+	client.recentNetworks.record("default", testFreshNetID)
 	lan, err := client.ListLANNetworkIDs(t.Context(), "default")
 	require.NoError(t, err)
 
@@ -815,7 +806,7 @@ func requestMethods(f *fakePortconfController) []string {
 }
 
 func TestSettleFreshTaggedNetworks_RewritesWhenControllerExcludes(t *testing.T) {
-	fresh := freshNetworkID(time.Now())
+	fresh := testFreshNetID
 	fake, r, m, lan := setupSettleTest(t, testNetC, fresh)
 	ctx := t.Context()
 
@@ -839,7 +830,7 @@ func TestSettleFreshTaggedNetworks_RewritesWhenControllerExcludes(t *testing.T) 
 }
 
 func TestSettleFreshTaggedNetworks_ChecksOnlyWhenNothingExcluded(t *testing.T) {
-	fresh := freshNetworkID(time.Now())
+	fresh := testFreshNetID
 	fake, r, m, lan := setupSettleTest(t, fresh)
 
 	sent := mustModelToAPI(t, &m, lan)
@@ -868,7 +859,7 @@ func TestSettleFreshTaggedNetworks_NoFreshNetworkNoRequests(t *testing.T) {
 }
 
 func TestSettleFreshTaggedNetworks_SkippedOutsideCustom(t *testing.T) {
-	fresh := freshNetworkID(time.Now())
+	fresh := testFreshNetID
 	for _, tc := range []struct {
 		name  string
 		setup func(m *portProfileResourceModel)

@@ -217,6 +217,9 @@ func (r *networkResource) Create(
 		resp.Diagnostics.AddError("Error Creating Network", err.Error())
 		return
 	}
+	// Port profiles and firewall policies written shortly after this verify
+	// themselves against the controller's background network processing.
+	r.client.recentNetworks.record(site, created.ID)
 
 	r.apiToModel(ctx, created, &plan, site)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
