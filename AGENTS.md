@@ -2,12 +2,6 @@
 
 This file provides guidance to coding agents working in this repository.
 
-## Repository Skills
-
-For UniFi controller API exploration, reverse-engineering, and debugging, read
-[the unifi-api skill](.agents/skills/unifi-api/SKILL.md). It includes endpoint
-references, credential setup, and controller log commands.
-
 ## Project Overview
 
 Terrifi is a Terraform provider for managing Ubiquiti UniFi network infrastructure, built from scratch using the HashiCorp Terraform Plugin Framework (not the legacy SDK). It uses the [go-unifi](https://github.com/ubiquiti-community/go-unifi) SDK under the hood.
