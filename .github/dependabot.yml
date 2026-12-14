@@ -17,6 +17,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # go-unifi is scheduled for removal from the provider, so version bumps
+      # would only add review and CI load without a lasting benefit.
+      - dependency-name: "github.com/ubiquiti-community/go-unifi"
 
   # Actions are pinned by commit SHA with a version comment, which Dependabot
   # updates together.
