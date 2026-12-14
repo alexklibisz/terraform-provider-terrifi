@@ -141,6 +141,24 @@ Account for every PR in the release range, remove duplicate generated entries, a
 Credit contributors in the relevant entries, retain `## New Contributors` when applicable, and finish with a `Full Changelog` link comparing the previous and current release tags.
 Follow the documentation line-formatting rules above.
 
+### Pull Request Reviews
+
+CodeRabbit reviews run on demand rather than automatically; see [On-demand CodeRabbit PR reviews](docs/development.md#on-demand-coderabbit-pr-reviews).
+Request a review on every PR that changes behavior a user or CI can observe, so the automated pass happens before the human one.
+Post `@coderabbitai full review` on a PR that has no review yet, and `@coderabbitai review` when the branch was already reviewed and you want the new commits covered.
+
+Request a review for changes to:
+
+- resource and data-source schemas, plan modifiers, validators, and defaults
+- CRUD, import, and `applyPlanToState` behavior
+- the `*_api.go` HTTP contracts and `TODO(go-unifi)` workarounds
+- the CLI, especially `generate-imports` output
+- workflows under `.github/workflows/`, and anything else that changes what CI runs
+
+Skip the review when it adds nothing: dependency bumps, documentation and release notes, test-only changes, and formatting.
+One request covers one round of changes, so push everything you intend to change first, then address the findings in a single follow-up push with `@coderabbitai review`.
+When a finding does not apply, explain why in the PR instead of re-running the review.
+
 ### Merging Pull Requests
 
 PRs are squash-merged. Never use GitHub's default squash message, which concatenates every branch commit into a bullet list. Write the message explicitly:
