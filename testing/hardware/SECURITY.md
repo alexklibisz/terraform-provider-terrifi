@@ -56,7 +56,7 @@ flowchart TD
 - **HIL tests** checks out the commit under test and runs the acceptance tests against the controller. It receives the UniFi key and nothing else. For fork and Dependabot runs, this is the only job that runs PR code.
 - **Cleanup after** repeats the reset, pinned to the same baseline commit as the first cleanup. It runs after test failures and cancellations too, but only if the first cleanup succeeded.
 
-The `Main` and `Fork or Dependabot PR` jobs share the `terrifi-hil-hardware` concurrency group, which serializes whole runs. Nothing else touches the controller between the cleanups. A gated run joins the group only after approval, so a run waiting for a maintainer never holds the hardware.
+The `HIL` and `Fork or Dependabot PR` jobs share the `terrifi-hil-hardware` concurrency group, which serializes whole runs. Nothing else touches the controller between the cleanups. A gated run joins the group only after approval, so a run waiting for a maintainer never holds the hardware.
 
 Workflow-level concurrency cancels an older run when a new push arrives for the same PR and event, for both same-repository and gated PRs. Scheduled and manual runs remain independent. The shared hardware concurrency group keeps cancellation disabled, so a different PR cannot interrupt the run using the hardware. Cleanup after cancellation remains enabled.
 
@@ -189,7 +189,7 @@ UniFi OS Server can replace its certificate, for example on an upgrade. HIL jobs
 
 GitHub loads `pull_request_target` workflows from `main`, so changes to the approval gate only take effect, and can only be tested, after they merge.
 
-- **Dependabot:** comment `@dependabot recreate` on a Dependabot PR that changes Go files. Expect `Main` to be skipped and `Fork or Dependabot PR approval` to wait for review.
+- **Dependabot:** comment `@dependabot recreate` on a Dependabot PR that changes Go files. Expect `HIL` to be skipped and `Fork or Dependabot PR approval` to wait for review.
 - **Forks:** open a PR from a fork that changes a Go file. Expect the same.
 
 Do not approve the run unless you also want to test the hardware run.
