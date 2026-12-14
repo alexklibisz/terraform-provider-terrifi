@@ -1,7 +1,7 @@
 package generate
 
 import (
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 )
 
 // DNSRecordBlocks generates import + resource blocks for DNS records.

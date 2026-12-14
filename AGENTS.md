@@ -4,7 +4,7 @@ This file provides guidance to coding agents working in this repository.
 
 ## Project Overview
 
-Terrifi is a Terraform provider for managing Ubiquiti UniFi network infrastructure, built from scratch using the HashiCorp Terraform Plugin Framework (not the legacy SDK). It uses local API contracts and an independent HTTP client in `internal/unifi/`.
+Terrifi is a Terraform provider for managing Ubiquiti UniFi network infrastructure, built from scratch using the HashiCorp Terraform Plugin Framework (not the legacy SDK). It uses local API contracts and an independent HTTP client in `unifi/`.
 
 ## Commands
 
@@ -66,9 +66,10 @@ Too much testing is better than too little - don't hold back.
 
 ### UniFi API Contracts
 
-All controller contracts, authentication, transport, response caching, and endpoint methods live in `internal/unifi/`.
+All controller contracts, authentication, transport, response caching, and endpoint methods live in `unifi/`.
 This package must remain independent of Terraform and other Terrifi packages so it can be extracted into a separate module.
-See [the client package documentation](internal/unifi/README.md) for endpoints, serialization rules, and validation.
+The client is a standalone Go module. Run `task test:unit` to cover both modules; root `go test ./...` does not descend into `unifi/`.
+See [the client package documentation](unifi/README.md) for endpoints, serialization rules, and validation.
 
 Keep controller quirks in endpoint implementations and local JSON decoders rather than provider resource methods.
 Use narrow write payloads or merge managed fields into raw controller JSON so settings outside Terraform's exposed attributes survive updates.
@@ -82,13 +83,13 @@ The `internal/generate/` package provides the conversion logic: each resource ty
 
 ### Client Architecture
 
-`internal/unifi/api_client.go` defines the independent controller `APIClient` and connection `Config`.
+`unifi/api_client.go` defines the independent controller `APIClient` and connection `Config`.
 Key details:
 - Uses `go-retryablehttp` with TLS configuration, cookies, and one authentication session for all endpoints.
 - On initialization, probes the controller to discover the API path (`/proxy/network` for UniFi OS vs. empty for legacy controllers).
 - `unifi.ConfigFromEnv()` reads `UNIFI_*` environment variables for both the provider and CLI.
 - `internal/provider/client.go` embeds the independent client and adds Terraform-specific default-site resolution.
-- HTTP endpoint methods belong in `internal/unifi/*_api.go`, never in the provider package.
+- HTTP endpoint methods belong in `unifi/*_api.go`, never in the provider package.
 
 ### Adding a New Resource
 

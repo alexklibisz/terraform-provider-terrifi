@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 )
 
 // portWant is the desired state of one managed port. nil fields are unset.

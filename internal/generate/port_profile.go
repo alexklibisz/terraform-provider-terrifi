@@ -1,7 +1,7 @@
 package generate
 
 import (
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 )
 
 const networkIDComment = "TODO: reference the corresponding terrifi_network resource"

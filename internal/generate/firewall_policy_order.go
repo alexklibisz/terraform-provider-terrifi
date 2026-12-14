@@ -3,7 +3,7 @@ package generate
 import (
 	"sort"
 
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 )
 
 // FirewallPolicyOrderBlocks generates import + resource blocks for firewall

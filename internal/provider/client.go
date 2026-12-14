@@ -3,7 +3,7 @@ package provider
 import (
 	"context"
 
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 

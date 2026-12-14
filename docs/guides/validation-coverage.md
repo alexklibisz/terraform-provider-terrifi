@@ -32,7 +32,7 @@ For example, setting PoE to Off and removing the setting to restore Auto are sep
 
 ## Shared client validation
 
-All resources and data sources use the local `internal/unifi` client, also used directly by the CLI.
+All resources and data sources use the local `unifi` client, also used directly by the CLI.
 Client unit tests cover shared authentication, response caching, controller decoding, and preservation of unmanaged JSON fields.
 The setting coverage tables continue to refer to provider acceptance scenarios; changing the client implementation does not expand those coverage claims.
 

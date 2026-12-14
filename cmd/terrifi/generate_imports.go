@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 	"github.com/alexklibisz/terrifi/internal/generate"
-	"github.com/alexklibisz/terrifi/internal/unifi"
 	"github.com/spf13/cobra"
 )
 

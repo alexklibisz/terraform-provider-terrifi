@@ -18,8 +18,10 @@ Requests honor context cancellation and use a 30-second HTTP timeout with retrya
 - The provider owns Terraform schemas, null/unknown handling, plan-to-request conversion, default-site resolution, diagnostics, and Terraform-specific settling after writes.
 - The CLI uses this package directly and passes returned contracts to `internal/generate` for HCL generation.
 
-The package remains inside the repository's Go module so provider and client changes can be reviewed and validated together.
-Extracting it into a separate module requires moving the package, changing consumer import paths, and declaring the retryable HTTP dependency; it does not require extracting Terraform types or provider implementation code.
+Import `github.com/alexklibisz/terraform-provider-terrifi/unifi` from Go code.
+The provider module uses a local `replace` directive to build against this checkout without requiring a workspace or a published client version.
+Other consumers can use the same replacement with a path to this directory when testing local changes.
+Run `go test ./...` here to test the library independently of the provider.
 The API covers Terrifi's supported operations rather than every controller endpoint.
 
 ## Endpoints

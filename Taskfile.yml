@@ -48,7 +48,8 @@ tasks:
     env:
       TF_ACC: "" # Set to empty value to prevent running acceptance tests.
     cmds:
-      - go test ./internal/provider/ ./internal/unifi/ -v -count 1 -shuffle=on {{.CLI_ARGS}}
+      - go -C unifi test ./... -v -count 1 -shuffle=on {{.CLI_ARGS}}
+      - go test ./internal/provider/ -v -count 1 -shuffle=on {{.CLI_ARGS}}
 
   test:acc:
     desc: Run acceptance tests against Docker simulation (default)
@@ -101,16 +102,19 @@ tasks:
     desc: Download Go module dependencies
     cmds:
       - go mod download
+      - go -C unifi mod download
 
   fmt:
     desc: Format Go source files
     cmds:
       - go fmt ./...
+      - go -C unifi fmt ./...
 
   vet:
     desc: Run static analysis
     cmds:
       - go vet ./...
+      - go -C unifi vet ./...
 
   checkAPIConnection:
     desc: Verify connectivity to the UniFi controller

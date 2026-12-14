@@ -3,7 +3,7 @@ package provider
 import (
 	"testing"
 
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 	"github.com/hashicorp/go-retryablehttp"
 )
 

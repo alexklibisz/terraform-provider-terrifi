@@ -14,13 +14,11 @@ updates:
       interval: weekly
 
   - package-ecosystem: gomod
-    directory: /
+    directories:
+      - /
+      - /unifi
     schedule:
       interval: weekly
-    ignore:
-      # go-unifi is scheduled for removal from the provider, so version bumps
-      # would only add review and CI load without a lasting benefit.
-      - dependency-name: "github.com/ubiquiti-community/go-unifi"
 
   # The provider release pinned by the HIL baseline in
   # testing/hardware/terraform/providers.tf, with its .terraform.lock.hcl. This is
