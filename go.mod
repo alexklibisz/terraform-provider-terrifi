@@ -13,7 +13,6 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go/modules/compose v0.45.0
-	github.com/ubiquiti-community/go-unifi v1.33.42
 	github.com/zclconf/go-cty v1.18.1
 )
 
