@@ -6,7 +6,7 @@ Yet another Terraform provider for UniFi.
 
 This is my attempt at making a working Terraform provider to manage my home UniFi network.
 
-Full disclosure, much of this code is written by and with help from various AI coding agents (Claude code in particular).
+Much of this code was written with help from AI coding agents, especially Claude Code.
 
 Compared to existing UniFi providers ([paultyng](https://github.com/paultyng/terraform-provider-unifi), [filipowm](https://github.com/filipowm/terraform-provider-unifi), [ubiquiti-community](https://github.com/ubiquiti-community/terraform-provider-unifi)), Terrifi is a nearly-from-scratch implementation with a particular focus on extensive testing, including hardware-in-the-loop testing.
 
