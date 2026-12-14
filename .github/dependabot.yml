@@ -22,6 +22,16 @@ updates:
       # would only add review and CI load without a lasting benefit.
       - dependency-name: "github.com/ubiquiti-community/go-unifi"
 
+  # The provider release pinned by the HIL baseline in
+  # testing/hardware/terraform/providers.tf, with its .terraform.lock.hcl. This is
+  # a reminder to bump the pin after a release, not a verification: Dependabot
+  # PRs take CI - HIL's untrusted path, whose cleanup jobs reset from main, so
+  # they apply main's pin rather than the one in the PR.
+  - package-ecosystem: opentofu
+    directory: /testing/hardware/terraform
+    schedule:
+      interval: weekly
+
   # Actions are pinned by commit SHA with a version comment, which Dependabot
   # updates together.
   - package-ecosystem: github-actions
