@@ -39,6 +39,6 @@ resource "terrifi_client_device" "logs" {
   mac        = "bc:24:11:69:be:92"
   name       = "terrifi-logs"
   note       = "VictoriaLogs VM that collects the HIL lab's logs"
-  fixed_ip   = "192.168.1.4"
+  fixed_ip   = "192.168.1.10"
   network_id = terrifi_network.default.id
 }
