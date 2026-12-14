@@ -84,7 +84,7 @@ permissions:
 
 jobs:
   trusted:
-    name: Main
+    name: HIL
     # Cron, dispatch, and same-repo PRs not opened by Dependabot. Untrusted
     # PRs also fire `pull_request`, but they get no Actions secrets there, so
     # skip them; `untrusted` handles them. Checking the PR author rather than
