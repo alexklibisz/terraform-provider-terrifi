@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"

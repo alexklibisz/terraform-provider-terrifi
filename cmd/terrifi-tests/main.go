@@ -8,9 +8,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 	"github.com/alexklibisz/terrifi/internal/provider"
 	"github.com/spf13/cobra"
-	"github.com/alexklibisz/terrifi/internal/unifi"
 )
 
 // forgetBatchSize bounds the number of MACs sent in a single stamgr forget-sta

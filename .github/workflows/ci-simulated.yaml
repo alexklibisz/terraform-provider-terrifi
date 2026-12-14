@@ -31,6 +31,8 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'unifi/go.mod'
+      - 'unifi/go.sum'
       - 'Taskfile.yml'
       - 'testing/simulated/docker-compose.yaml'
       - '.github/workflows/**'
@@ -75,7 +77,7 @@ jobs:
           # Same paths as the push trigger above. `**.go` matches at any depth;
           # the others are paths relative to the repository root. Taskfile.yml
           # is included because it defines the tasks this workflow runs.
-          pattern='\.go$|^go\.(mod|sum)$|^Taskfile\.yml$|^testing/simulated/docker-compose\.yaml$|^\.github/workflows/'
+          pattern='\.go$|^(unifi/)?go\.(mod|sum)$|^Taskfile\.yml$|^testing/simulated/docker-compose\.yaml$|^\.github/workflows/'
           # Capture the diff before grepping: this shell runs with pipefail, so
           # reading `git diff` through a pipe into `grep -q` can fail with
           # SIGPIPE once grep finds a match and exits.

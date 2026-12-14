@@ -3,6 +3,7 @@ module github.com/alexklibisz/terrifi
 go 1.26.0
 
 require (
+	github.com/alexklibisz/terraform-provider-terrifi/unifi v0.0.0
 	github.com/hashicorp/go-retryablehttp v0.7.8
 	github.com/hashicorp/hcl/v2 v2.24.0
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
@@ -187,3 +188,5 @@ require (
 	gotest.tools/v3 v3.5.2 // indirect
 	tags.cncf.io/container-device-interface v1.1.0 // indirect
 )
+
+replace github.com/alexklibisz/terraform-provider-terrifi/unifi => ./unifi

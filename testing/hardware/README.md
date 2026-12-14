@@ -81,7 +81,7 @@ See the subdirectory READMEs for setup instructions:
 
 The `CI - HIL` workflow runs nightly, on manual dispatch, and on pull requests
 that target `main` and change at least one `.go` file anywhere in the repository,
-the root `go.mod` or `go.sum`, any file under `.github/workflows/`, or any file
+`go.mod` or `go.sum` in the root or `unifi/`, any file under `.github/workflows/`, or any file
 under `testing/hardware/terraform/`. This includes Go test files, deleted Go
 files, dependency-only changes, workflow changes, and HIL baseline changes.
 Documentation-only PRs skip HIL, including the approval gate, unless they change

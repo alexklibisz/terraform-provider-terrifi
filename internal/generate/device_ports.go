@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 )
 
 // DevicePortsBlocks generates import + resource blocks for device ports: one

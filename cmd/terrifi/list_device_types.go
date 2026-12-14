@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 	"github.com/spf13/cobra"
 )
 

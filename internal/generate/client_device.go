@@ -3,7 +3,7 @@ package generate
 import (
 	"fmt"
 
-	"github.com/alexklibisz/terrifi/internal/unifi"
+	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 )
 
 // ClientDeviceBlocks generates import + resource blocks for client devices.

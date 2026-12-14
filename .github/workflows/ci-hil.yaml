@@ -54,6 +54,8 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'unifi/go.mod'
+      - 'unifi/go.sum'
       - '.github/workflows/**'
       - 'testing/hardware/terraform/**'
   pull_request_target:
@@ -62,6 +64,8 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'unifi/go.mod'
+      - 'unifi/go.sum'
       - '.github/workflows/**'
       - 'testing/hardware/terraform/**'
   schedule:
