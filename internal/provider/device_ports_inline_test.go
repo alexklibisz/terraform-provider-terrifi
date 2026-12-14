@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"context"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/alexklibisz/terrifi/internal/unifi"
@@ -179,14 +181,16 @@ func TestAccDevicePorts_inlineLifecycle(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy: func(s *terraform.State) error {
-			for _, port := range []int64{tg.p1, tg.p2} {
-				e, _, err := tg.portEntry()(port)
-				if err != nil {
-					return err
-				}
-				if e != nil {
-					return fmt.Errorf("destroy left port %d configured: %v", port, e)
-				}
+			// Port 2 was released by the last step, so destroy only resets port 1.
+			e, _, err := tg.portEntry()(tg.p2)
+			if err != nil {
+				return err
+			}
+			if e != nil {
+				return fmt.Errorf("destroy left port %d configured: %v", tg.p2, e)
+			}
+			if err := tg.checkResetOnDestroy(tg.p1); err != nil {
+				return err
 			}
 			return tg.checkOtherPorts(s)
 		},
@@ -227,12 +231,8 @@ func TestAccDevicePorts_inlineDefaultTrunk(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy: func(s *terraform.State) error {
-			e, _, err := tg.portEntry()(tg.p1)
-			if err != nil {
+			if err := tg.checkResetOnDestroy(tg.p1); err != nil {
 				return err
-			}
-			if e != nil {
-				return fmt.Errorf("destroy left default trunk overrides: %v", e)
 			}
 			return tg.checkOtherPorts(s)
 		},
@@ -244,4 +244,33 @@ func TestAccDevicePorts_inlineDefaultTrunk(t *testing.T) {
 			{Config: cfg(""), Check: resource.TestCheckNoResourceAttr(testAccDevicePortsAddr, "ports."+tg.k1()+".native_network_id")},
 		},
 	})
+}
+
+// checkResetOnDestroy checks that destroy reset port to controller defaults:
+// no entry, or, on controllers that ignore an empty port_overrides array
+// (UniFi Network 11), exactly the auto record the controller stores for a
+// default port, whose native network must be the site's default LAN.
+func (tg devicePortsTarget) checkResetOnDestroy(port int64) error {
+	e, _, err := tg.portEntry()(port)
+	if err != nil || e == nil {
+		return err
+	}
+	networks, err := testAccGetClientNoT().listPortNetworks(context.Background(), "default")
+	if err != nil {
+		return err
+	}
+	var lans []string
+	for _, n := range networks {
+		if n.Purpose == "corporate" && !n.VLANEnabled {
+			lans = append(lans, n.ID)
+		}
+	}
+	if len(lans) != 1 {
+		return fmt.Errorf("expected exactly one default LAN network, found %v", lans)
+	}
+	want := map[string]any{"port_idx": float64(port), "setting_preference": "auto", "forward": "all", "native_networkconf_id": lans[0]}
+	if !reflect.DeepEqual(e, want) {
+		return fmt.Errorf("destroy left port %d configured: %v (only the default record %v is equivalent to no override)", port, e, want)
+	}
+	return nil
 }
