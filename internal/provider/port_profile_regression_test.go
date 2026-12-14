@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -14,7 +13,7 @@ import (
 )
 
 func TestSettleFreshTaggedNetworks_BypassesCachedList(t *testing.T) {
-	fresh := freshNetworkID(time.Now())
+	fresh := testFreshNetID
 	fake, r, m, lan := setupSettleTest(t, fresh)
 	r.client.cache = newResponseCache()
 	sent := mustModelToAPI(t, &m, lan)
@@ -38,7 +37,7 @@ func TestSettleFreshTaggedNetworks_BypassesCachedList(t *testing.T) {
 
 // A successful POST must survive a failure in the asynchronous verification.
 func TestPortProfileCreateRetainsStateOnVerificationError(t *testing.T) {
-	fresh := freshNetworkID(time.Now())
+	fresh := testFreshNetID
 	fake, r, plan, _ := setupSettleTest(t, fresh)
 	var schemaResp resource.SchemaResponse
 	r.Schema(t.Context(), resource.SchemaRequest{}, &schemaResp)

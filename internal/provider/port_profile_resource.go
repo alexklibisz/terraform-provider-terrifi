@@ -530,22 +530,18 @@ func (r *portProfileResource) lanNetworksIfNeeded(ctx context.Context, site, tag
 // When a network is created, the controller excludes it from every custom
 // port profile that exists at the time, in a background job that runs about a
 // second later. A profile written within that window, typically one created
-// in the same apply as a network it tags, loses the tag. Only networks created
-// this recently can be affected, so nothing waits otherwise.
-var (
-	// portProfileFreshNetworkAge is how recently a tagged network must have
-	// been created (per its ID) to be checked. It is generous so that clock
-	// skew between Terraform and the controller doesn't hide a fresh network.
-	portProfileFreshNetworkAge = time.Minute
-	// portProfileSettleDelay is how long to wait after the write before
-	// checking. The background job ran within about 1.2s in testing, and the
-	// write always happens after the network is created.
-	portProfileSettleDelay = 3 * time.Second
-	portProfileNow         = time.Now
-)
+// in the same apply as a network it tags, loses the tag. Only networks this
+// provider created within recentNetworkTTL are checked, so nothing waits
+// otherwise.
+//
+// portProfileSettleDelay is how long to wait after the write before checking.
+// The background job ran within about 1.2s in testing, and the write always
+// happens after the network is created.
+var portProfileSettleDelay = 3 * time.Second
 
 // settleFreshTaggedNetworks re-checks a profile just written (as sent, stored
-// as written) when any of its tagged networks was just created. If the
+// as written) when any of its tagged networks was just created by
+// this provider. If the
 // controller's background job has excluded one of them since, it writes the
 // profile once more. It returns the profile as now stored.
 func (r *portProfileResource) settleFreshTaggedNetworks(ctx context.Context, site string, m *portProfileResourceModel, sent, written *unifi.PortProfile) (*unifi.PortProfile, error) {
@@ -556,7 +552,7 @@ func (r *portProfileResource) settleFreshTaggedNetworks(ctx context.Context, sit
 	if diags := m.TaggedNetworkIDs.ElementsAs(ctx, &tagged, false); diags.HasError() {
 		return written, nil
 	}
-	if !anyCreatedWithin(tagged, portProfileNow(), portProfileFreshNetworkAge) {
+	if !r.client.recentNetworks.anyRecent(site, tagged) {
 		return written, nil
 	}
 
@@ -585,19 +581,6 @@ func (r *portProfileResource) settleFreshTaggedNetworks(ctx context.Context, sit
 	tflog.Info(ctx, "Controller excluded newly created networks from the port profile, writing it again",
 		map[string]any{"profile_id": written.ID, "network_ids": lost})
 	return r.client.UpdatePortProfile(ctx, site, sent)
-}
-
-// anyCreatedWithin reports whether any of the IDs was created within d of now,
-// in either direction (the controller's clock may be ahead).
-func anyCreatedWithin(ids []string, now time.Time, d time.Duration) bool {
-	for _, id := range ids {
-		if created, ok := unifi.IDTime(id); ok {
-			if age := now.Sub(created); age < d && age > -d {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // applyPlanToState copies the plan into the state. Unlike most resources, a
