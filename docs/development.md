@@ -149,8 +149,9 @@ The installer uses an unpacked mirror to preserve uppercase prerelease suffixes 
 
 CodeRabbit reviews run through its GitHub App.
 
-The root `.coderabbit.yaml` disables automatic reviews and automatic incremental
-reviews on pushes. To request a complete review, post a comment on the PR:
+The root `.coderabbit.yaml` disables automatic reviews and automatic incremental reviews on pushes.
+CodeRabbit therefore reviews nothing on its own: not when a PR opens, and not when commits are pushed to it.
+To request a complete review, post a comment on the PR:
 
 ```text
 @coderabbitai full review
@@ -162,7 +163,8 @@ For an incremental review of changes since the previous review:
 @coderabbitai review
 ```
 
-Manual review commands also work for PRs targeting a branch other than `main`,
-including stacked PRs. Review progress and findings appear on the PR from
-`coderabbitai[bot]`. Leave **Autofix** unchecked when you only want feedback.
+Manual review commands also work for PRs targeting a branch other than `main`, including stacked PRs.
+Re-requesting a review from CodeRabbit through the GitHub UI starts a full review as well.
+Review progress and findings appear on the PR from `coderabbitai[bot]`.
+Leave **Autofix** unchecked when you only want feedback.
 

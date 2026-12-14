@@ -1,10 +1,11 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# Review PRs and subsequent pushes automatically, including stacked PRs.
+# Reviews are requested explicitly in PR comments, including for stacked PRs.
+# ignore_usernames and base_branches only take effect if enabled is turned back on.
 reviews:
   review_status: false
   auto_review:
-    enabled: true
-    auto_incremental_review: true
+    enabled: false
+    auto_incremental_review: false
     ignore_usernames:
       - "dependabot[bot]"
     base_branches:
