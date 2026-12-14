@@ -4,14 +4,19 @@
 # the merge. The `changes` job decides whether anything this workflow tests
 # actually changed; when nothing did, `main` skips itself, and a skipped job
 # counts as passing.
-# Pushes are still filtered to Go source, dependency, workflow, and Docker
-# Compose changes, and manual runs remain available regardless of changed
-# paths.
+# Pushes are still filtered to Go source, dependency, workflow, Docker
+# Compose, and Taskfile changes, and manual runs remain available regardless
+# of changed paths.
 name: CI - Simulated
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+# This workflow only checks out code and runs tests, so the GITHUB_TOKEN needs
+# nothing beyond read access to the repository contents.
+permissions:
+  contents: read
 
 on:
   workflow_dispatch:
@@ -26,6 +31,7 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'Taskfile.yml'
       - 'testing/simulated/docker-compose.yaml'
       - '.github/workflows/**'
   pull_request:
@@ -67,8 +73,9 @@ jobs:
         timeout-minutes: 1
         run: |
           # Same paths as the push trigger above. `**.go` matches at any depth;
-          # the others are paths relative to the repository root.
-          pattern='\.go$|^go\.(mod|sum)$|^testing/simulated/docker-compose\.yaml$|^\.github/workflows/'
+          # the others are paths relative to the repository root. Taskfile.yml
+          # is included because it defines the tasks this workflow runs.
+          pattern='\.go$|^go\.(mod|sum)$|^Taskfile\.yml$|^testing/simulated/docker-compose\.yaml$|^\.github/workflows/'
           # Capture the diff before grepping: this shell runs with pipefail, so
           # reading `git diff` through a pipe into `grep -q` can fail with
           # SIGPIPE once grep finds a match and exits.
