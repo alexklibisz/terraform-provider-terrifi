@@ -1,0 +1,20 @@
+{
+  "os_server": {
+    "version": "6.0.24",
+    "url": "https://fw-download.ubnt.com/data/unifi-os-server/e092-linux-x64-6.0.24-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64",
+    "sha256": "521b5ba4c627ad8a67e847a7bc935927db98892c2f93188a8f88f803df1cbcd4",
+    "baseline_network": "10.6.109-36013-1"
+  },
+  "debs": [
+    {
+      "product": "unifi-matter-controller",
+      "version": "1.0.3",
+      "sha256": "e13e0ec75340a0bcb56b900c55663382411915c57a89449677a1e1eb11b19186"
+    },
+    {
+      "product": "unifi",
+      "version": "11.1.61-38169-1",
+      "sha256": "3f83b641128fac9f8ef7516ad2d42cb7d329a5b88ce7cba7689bb0fd733ba1c2"
+    }
+  ]
+}
