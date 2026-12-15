@@ -84,17 +84,20 @@ major="${debv%%.*}"
 platform="uos-deb${major}-amd64"
 
 # --- Official metadata: exact product/platform/channel/version ----------------
-url="$FW_API?limit=5&sort=-version&filter=eq~~product~~unifi&filter=eq~~platform~~$platform&filter=eq~~channel~~$CHANNEL"
+[[ $platform == uos-deb13-amd64 ]] || end "NOT RUN: unknown platform" 2
+stage() {
+  local product=$1 TARGET=$2 digest=$3 CDEB=$4
+url="$FW_API?limit=5&sort=-version&filter=eq~~product~~$product&filter=eq~~platform~~$platform&filter=eq~~channel~~$CHANNEL"
 code="$(curl -sS --proto '=https' --max-redirs 0 --connect-timeout 5 --max-time 10 --max-filesize 1048576 \
   -o "$WORK/meta.json" -w '%{http_code}' "$url" 2>/dev/null || true)"
-IFS=$'\t' read -r n msha href < <(jq -r --arg p "$platform" --arg c "$CHANNEL" --arg v "v$TARGET" '
-  [._embedded.firmware[]? | select(.product == "unifi" and .platform == $p and .channel == $c and .version == $v)]
+IFS=$'\t' read -r n msha href < <(jq -r --arg product "$product" --arg p "$platform" --arg c "$CHANNEL" --arg v "v$TARGET" '
+  [._embedded.firmware[]? | select(.product == $product and .platform == $p and .channel == $c and .version == $v)]
   | [length, (.[0].sha256_checksum // "-"), (.[0]._links.data.href // "-")] | @tsv' "$WORK/meta.json" 2>/dev/null || echo $'0\t-\t-')
 kv "metadata http|matches" "${code:-none}|$n ($platform $CHANNEL v$TARGET)"
-[[ $n =~ ^[1-9] ]] || end "NOT RUN: unifi v$TARGET unavailable for $platform in official metadata" 2
+[[ $n =~ ^[1-9] ]] || end "NOT RUN: $product v$TARGET unavailable for $platform in official metadata" 2
 kv "metadata sha256" "$msha"
-[[ -n ${PIN[$platform]:-} ]] || end "REFUSED: no pinned digest for $platform" 2
-[[ $msha == "${PIN[$platform]}" ]] || end "REFUSED: metadata sha256 differs from the pin" 2
+
+[[ $msha == "$digest" ]] || end "REFUSED: metadata sha256 differs from the pin" 2
 url_re='^https://([A-Za-z0-9-]+\.)*(ubnt|ui)\.com/[A-Za-z0-9._~/+-]+\.deb$'
 [[ $href =~ $url_re ]] || end "REFUSED: artifact URL is not an https Ubiquiti .deb" 2
 h="${href#https://}"; kv "artifact host" "${h%%/*}"
@@ -108,23 +111,28 @@ eh="${eff#https://}"; eh="${eh%%[/?#]*}"
 kv "download http|bytes|seconds" "${dcode:-none}|${dsize:-0}|$((SECONDS - t))"
 [[ ${dcode:-} == 200 ]] || end "NOT RUN: download failed" 2
 [[ $eh =~ ^([A-Za-z0-9-]+\.)*(ubnt|ui)\.com$ ]] || end "REFUSED: download redirected off Ubiquiti hosts" 2
-[[ "$(sha256sum "$DEB" | cut -d' ' -f1)" == "${PIN[$platform]}" ]] || end "REFUSED: downloaded sha256 differs from the pin" 2
+[[ "$(sha256sum "$DEB" | cut -d' ' -f1)" == "$digest" ]] || end "REFUSED: downloaded sha256 differs from the pin" 2
 
 fld() { dpkg-deb -f "$DEB" "$1" 2>/dev/null | tr '\n' ' ' | sed 's/ *$//' || true; }
 dpkg_pkg="$(fld Package)" dpkg_ver="$(fld Version)" dpkg_arch="$(fld Architecture)"
 deps="$(fld Pre-Depends), $(fld Depends)"
 kv "deb package|version|arch" "$dpkg_pkg|$dpkg_ver|$dpkg_arch"
 kv "deb depends" "${deps#, }"
-[[ $dpkg_pkg == unifi && $dpkg_ver == "$TARGET" && ($dpkg_arch == amd64 || $dpkg_arch == all) ]] \
-  || end "REFUSED: deb control fields do not match unifi $TARGET amd64" 2
+[[ $dpkg_pkg == "$product" && $dpkg_ver == "$TARGET" && ($dpkg_arch == amd64 || $dpkg_arch == all) ]] \
+  || end "REFUSED: deb control fields do not match $product $TARGET amd64" 2
 
 # --- Copy into the container via stdin and install ------------------------------
 ns timeout 20 /bin/sh -c 'umask 077; rm -f "$1" && cat >"$1"' ns-cp "$CDEB" <"$DEB" || end "FAIL: copy into namespace failed" 1
-[[ "$(ns timeout 10 sha256sum "$CDEB" 2>/dev/null | cut -d' ' -f1)" == "${PIN[$platform]}" ]] \
+[[ "$(ns timeout 10 sha256sum "$CDEB" 2>/dev/null | cut -d' ' -f1)" == "$digest" ]] \
   || end "FAIL: in-namespace sha256 differs from the pin" 1
+}
+# Official digest from run 49590981742; Network requires this exact version.
+matter=/tmp/terrifi-matter.deb
+stage unifi-matter-controller 1.0.3 e13e0ec75340a0bcb56b900c55663382411915c57a89449677a1e1eb11b19186 "$matter"
+stage unifi "$TARGET" "${PIN[$platform]}" "$CDEB"
 t=$SECONDS rc=0
 # confdef/confold only answer conffile prompts; dependency checks stay enforced.
-ns timeout -k 5 "$DPKG_TIMEOUT" dpkg --force-confdef --force-confold -i "$CDEB" </dev/null >"$WORK/dpkg.out" 2>&1 || rc=$?
+ns timeout -k 5 "$DPKG_TIMEOUT" dpkg --force-confdef --force-confold -i "$matter" "$CDEB" </dev/null >"$WORK/dpkg.out" 2>&1 || rc=$?
 g() { grep -oE "$1" "$WORK/dpkg.out" | sort -u | paste -sd';' - || true; }
 kv "dpkg -i exit|seconds" "$rc|$((SECONDS - t))$( ((rc == 124 || rc == 137)) && echo ' (timeout)')"
 kv "dpkg dependency problems" "$(g '(pre-)?depends on [a-z0-9][a-z0-9+.-]*( \([<>=]+ [^)]*\))?|Package [a-z0-9+.-]+ is not installed|Version of [a-z0-9+.-]+ on system is [^ ]+')"

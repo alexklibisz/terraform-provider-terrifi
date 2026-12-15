@@ -96,4 +96,5 @@ fw_feed("fw/unifi/all", product="unifi")
 fw_feed("fw/unifi-os-server/linux-x64/release", product="unifi-os-server", platform="linux-x64", channel="release")
 for s in ("unifi-network-server", "unifi-os-server"): dl_feed(s)
 apt_feed()
+fw_feed("matter", product="unifi-matter-controller", platform="uos-deb13-amd64")
 PY
