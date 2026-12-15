@@ -29,7 +29,9 @@ jobs:
   spike:
     name: UniFi OS Server boot probe
     runs-on: ubuntu-24.04
-    if: contains(github.event.head_commit.message, '[probe-uos]')
+    if: contains(github.event.head_commit.message, '[probe-uos]') || contains(github.event.head_commit.message, '[probe-upgrade]')
+    env:
+      TRY_UPGRADE: ${{ contains(github.event.head_commit.message, '[probe-upgrade]') }}
     timeout-minutes: 5
     steps:
       - name: Checkout

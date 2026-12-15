@@ -10,7 +10,7 @@ Do not run the script locally: it uses sudo and installs UniFi OS Server.
 
 1. Reports the three newest Linux x64 versions in Ubiquiti's download API, and the version the API lists for the pinned URL.
 2. Downloads the pinned 6.0.24 installer from `fw-download.ubnt.com`, and stops with `NOT RUN` unless its SHA-256 matches `UOS_SHA256`.
-   The API publishes no checksum, so the pin is trust-on-first-use from runs 49573029167 and 49573175557.
+   The firmware API confirmed the original pin in [run 49589439045](https://github.com/alexklibisz/terraform-provider-terrifi/actions/runs/49589439045). It also listed a separate `unifi` release for `uos-deb13-amd64`: 11.1.61-38169-1.
 3. Installs missing `podman slirp4netns uidmap` packages, then runs the installer with `--non-interactive` under a 150-second timeout.
 4. Spends at most 50 seconds collecting evidence. None of it relies on `podman ps`.
    - **Running namespace**: as root on the host, a Python script scans `/proc` for mount namespaces other than the host's, reading only each process's `comm`.
@@ -23,12 +23,13 @@ Do not run the script locally: it uses sudo and installs UniFi OS Server.
 
 Push to `spike/unifi-os-hosted-runner` with one marker in the tip commit message:
 
+- `[probe-upgrade]`: boot, check the baseline, attempt the pinned 11.1.61 app upgrade inside UniFi OS, then check readiness. Same five-minute job cap.
 - `[probe-uos]`: install and inspect, five-minute job cap.
 - `[probe-updates]`: read public metadata only, 45-second script cap. No installer.
 
 Neither job runs without a marker. Keep the draft PR against `spike/unifi-os-base`, not `main`, to avoid triggering the acceptance suites.
 
-## Results
+## Baseline results
 
 [Run 49588798035](https://github.com/alexklibisz/terraform-provider-terrifi/actions/runs/49588798035) finished in 77 seconds. The latest listed Linux x64 installer (6.0.24) bundled `unifi` 10.6.109-36013-1 and `unifi-core` 6.0.132. Both the image and live namespace agreed. Neither HTTP check established Network readiness. The cached candidate matched the installed package, which does not rule out a separate update from the control plane.
 
