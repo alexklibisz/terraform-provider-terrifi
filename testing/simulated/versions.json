@@ -8,13 +8,13 @@
   "debs": [
     {
       "product": "unifi-matter-controller",
-      "version": "1.0.3",
-      "sha256": "e13e0ec75340a0bcb56b900c55663382411915c57a89449677a1e1eb11b19186"
+      "version": "1.0.2",
+      "sha256": "bfaa42992d6bc248b8a45eb8e4502944a52e628694a889b6e898a733f839ce65"
     },
     {
       "product": "unifi",
-      "version": "11.1.61-38169-1",
-      "sha256": "3f83b641128fac9f8ef7516ad2d42cb7d329a5b88ce7cba7689bb0fd733ba1c2"
+      "version": "11.0.104-37279-1",
+      "sha256": "bbbd07c092fac8ae03517f8304fee3c1cddc3a8a6dccd540ad60305c548f85dd"
     }
   ]
 }
