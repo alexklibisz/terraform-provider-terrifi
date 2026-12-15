@@ -1,9 +1,7 @@
-"""Install pinned UniFi OS Server with UniFi Network 11.1.61 on a GitHub-hosted runner (#306).
+"""Install UniFi OS Server and configure a disposable Network console for acceptance tests.
 
-Stdlib port of the sequence verified in run 49591737272 (spikes/001-unifi-os run.sh and
-upgrade.sh at 438863d). Run as root via `sudo python3 -I` on a fresh ubuntu-24.04 hosted
-runner; no secrets. Every artifact matches a pinned sha256 before anything executes.
-Logs only sanitized '[uos]' fields: no HTTP bodies, tool output, or command lines.
+Run as root on a fresh GitHub-hosted Ubuntu runner. Verify each download against
+its pinned SHA-256 digest before installation.
 """
 import hashlib
 import json
@@ -16,7 +14,7 @@ import tempfile
 import time
 import urllib.parse
 
-# Official URL from Ubiquiti's download API; digest pinned from runs 49573029167 and 49573175557.
+
 INSTALLER = ("https://fw-download.ubnt.com/data/unifi-os-server/"
              "e092-linux-x64-6.0.24-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64",
              "521b5ba4c627ad8a67e847a7bc935927db98892c2f93188a8f88f803df1cbcd4")
@@ -51,8 +49,7 @@ def ubnt_https(url):
 def download(url, dest, limit, seconds):
     if not ubnt_https(url):
         raise InstallError("refusing: not an https Ubiquiti URL")
-    # The vendor returned 403 to urllib on hosted Ubuntu. Never follow a
-    # redirect or execute a response until the pinned digest matches.
+
     result = subprocess.run([
         "curl", "-q", "-fsS", "--proto", "=https", "--connect-timeout", "10",
         "--max-time", str(seconds), "--max-filesize", str(limit),
@@ -213,7 +210,7 @@ def install():
             if ns(["sha256sum", dst], 10).stdout.split()[:1] != [digest]:
                 raise InstallError(f"in-namespace sha256 of {product} differs from the pin")
 
-        # Run 49591125430 raced the initial Java startup and stalled in stop-sigterm.
+        # Stopping Network during Java startup can leave the service stuck shutting down.
         t = time.monotonic()
         active = wait(60, lambda: "ActiveState=active" in svc().split())
         log("pre-stop service", f"{svc()} after {time.monotonic() - t:.0f}s")
