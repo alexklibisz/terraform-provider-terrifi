@@ -4,8 +4,8 @@
 # the merge. The `changes` job decides whether anything this workflow tests
 # actually changed; when nothing did, `main` skips itself, and a skipped job
 # counts as passing.
-# Pushes are still filtered to Go source, dependency, workflow, Docker
-# Compose, and Taskfile changes, and manual runs remain available regardless
+# Pushes are still filtered to Go source, dependency, workflow, simulated
+# controller, and Taskfile changes, and manual runs remain available regardless
 # of changed paths.
 name: CI - Simulated
 
@@ -34,15 +34,11 @@ on:
       - 'unifi/go.mod'
       - 'unifi/go.sum'
       - 'Taskfile.yml'
-      - 'testing/simulated/docker-compose.yaml'
+      - 'testing/simulated/**'
       - '.github/workflows/**'
   pull_request:
     branches: [main]
-  # Nightly run on main. The acceptance job pulls a published UniFi controller
-  # image, so it can start failing without anything in this repo changing --
-  # a new image tag, a controller behaviour change, an upstream base-image
-  # update. Without a schedule that goes unnoticed until the next PR, which is
-  # a bad time to discover it.
+  # Catch upstream installer and package availability changes between PRs.
   schedule:
     - cron: "0 6 * * *"
 
@@ -77,7 +73,7 @@ jobs:
           # Same paths as the push trigger above. `**.go` matches at any depth;
           # the others are paths relative to the repository root. Taskfile.yml
           # is included because it defines the tasks this workflow runs.
-          pattern='\.go$|^(unifi/)?go\.(mod|sum)$|^Taskfile\.yml$|^testing/simulated/docker-compose\.yaml$|^\.github/workflows/'
+          pattern='\.go$|^(unifi/)?go\.(mod|sum)$|^Taskfile\.yml$|^testing/simulated/|^\.github/workflows/'
           # Capture the diff before grepping: this shell runs with pipefail, so
           # reading `git diff` through a pipe into `grep -q` can fail with
           # SIGPIPE once grep finds a match and exits.
@@ -91,7 +87,7 @@ jobs:
   main:
     name: Main
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Keep the check reporting on pull requests that change none of the paths
     # this workflow covers, but skip the expensive work: a skipped job counts
     # as passing. Only run cron jobs on the original repository, not on forks.
@@ -102,6 +98,8 @@ jobs:
       - name: Checkout
         timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Go
         timeout-minutes: 1
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -136,37 +134,22 @@ jobs:
         run: |
           task test:unit
           task test:reset
-      - name: Compute Docker image cache key
-        id: docker-image-key
-        run: echo "hash=$(grep 'image:' testing/simulated/docker-compose.yaml | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Cache Docker images
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: docker-cache
-        with:
-          path: /tmp/docker-images
-          key: docker-images-${{ steps.docker-image-key.outputs.hash }}
-      - name: Load cached Docker images
-        if: steps.docker-cache.outputs.cache-hit == 'true'
+      - name: Test installer
         timeout-minutes: 1
-        run: |
-          for img in /tmp/docker-images/*.tar; do
-            docker load -i "$img"
-          done
-      - name: Pull Docker images
-        if: steps.docker-cache.outputs.cache-hit != 'true'
+        run: python3 -B -m unittest discover -s testing/simulated
+      - name: Install UniFi OS Server and Network 11
+        id: controller
         timeout-minutes: 10
-        run: |
-          docker compose -f testing/simulated/docker-compose.yaml pull --quiet
-          mkdir -p /tmp/docker-images
-          docker compose -f testing/simulated/docker-compose.yaml config --images | while read -r img; do
-            name=$(echo "$img" | tr '/.:' '___')
-            docker save "$img" -o "/tmp/docker-images/${name}.tar"
-          done
-      - name: Acceptance tests (Docker)
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_OUTPUT python3 -I -u testing/simulated/install.py
+      - name: Acceptance tests (Network 11)
         timeout-minutes: 20
         env:
           TEST_FILTER: ${{ inputs.test_filter || '^TestAcc' }}
-        run: task test:acc -- -run "$TEST_FILTER"
+          UNIFI_API: ${{ steps.controller.outputs.UNIFI_API }}
+          UNIFI_API_KEY: ${{ steps.controller.outputs.UNIFI_API_KEY }}
+          UNIFI_SITE: default
+          UNIFI_INSECURE: 'true'
+        run: task test:acc:uos -- -run "$TEST_FILTER"
       - name: GoReleaser dry run
         timeout-minutes: 5
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0

@@ -26,6 +26,7 @@ var testAccProtoV6ProviderFactories = map[string]func() (tfprotov6.ProviderServe
 // The flow:
 //   - No TF_ACC env var → run unit tests only (fast, no network)
 //   - TF_ACC=1 + TERRIFI_ACC_TARGET=docker → spin up Docker, run acceptance tests
+//   - TF_ACC=1 + TERRIFI_ACC_TARGET=uos → disposable GitHub-hosted console
 //   - TF_ACC=1 + TERRIFI_ACC_TARGET=hardware → use existing env vars, run acceptance tests
 func TestMain(m *testing.M) {
 	if os.Getenv("TF_ACC") == "" {
@@ -41,12 +42,18 @@ func TestMain(m *testing.M) {
 	switch target {
 	case "docker":
 		os.Exit(runDockerTests(m))
+	case "uos":
+		if os.Getenv("UNIFI_API") != "https://127.0.0.1:11443" || os.Getenv("UNIFI_API_KEY") == "" {
+			fmt.Fprintln(os.Stderr, "uos requires the job-local console and a generated API key")
+			os.Exit(1)
+		}
+		os.Exit(m.Run())
 	case "hardware":
 		// Hardware mode: env vars already set by direnv/.envrc.local.
 		// Just run the tests directly.
 		os.Exit(m.Run())
 	default:
-		fmt.Fprintf(os.Stderr, "unknown TERRIFI_ACC_TARGET: %s (expected 'docker' or 'hardware')\n", target)
+		fmt.Fprintf(os.Stderr, "unknown TERRIFI_ACC_TARGET: %s (expected 'docker', 'uos' or 'hardware')\n", target)
 		os.Exit(1)
 	}
 }

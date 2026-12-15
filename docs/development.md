@@ -100,7 +100,16 @@ Run a single test:
 task test:unit -- -run TestCheckV1Meta
 ```
 
-Acceptance tests against a Docker-based UniFi controller:
+**CI - Simulated** runs the provider acceptance suite on a fresh GitHub-hosted Ubuntu 24.04 VM.
+`testing/simulated/install.py` verifies and installs UniFi OS Server 6.0.24, then upgrades the bundled Network 10 application to 11.1.61 with Matter Controller 1.0.3 inside the vendor's Podman container.
+The installer creates a local owner, generates a job-only API key, and checks the default site through the same proxy used by the provider before `task test:acc:uos` runs.
+The runner and its controller are discarded together. No HIL credentials or UI account are needed.
+
+Use the workflow's `test_filter` input for a targeted run (for example `^TestAccNetwork_vlanOnly$`).
+To update versions, change the installer URL, package versions and SHA-256 pins together, verify the bundled baseline, then run the workflow on the branch. A changed digest fails installation; there is no fallback to Network 10.
+Test the installer logic locally with `python3 -B -m unittest discover -s testing/simulated`. Do not run the installer on a development machine.
+
+Local acceptance tests still use the standalone Network 10 Docker controller:
 
 ```sh
 task test:acc
