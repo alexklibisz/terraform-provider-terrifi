@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/update-unifi.yaml'
       - 'testing/simulated/simulated.py'
+      - 'testing/simulated/live_versions.py'
 
 permissions: {}
 
@@ -16,24 +17,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  preview:
-    if: github.event_name == 'pull_request'
+  discover:
+    if: github.event_name == 'pull_request' || (github.repository == 'alexklibisz/terraform-provider-terrifi' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      pins: ${{ steps.upgrade.outputs.pins }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify dependency discovery against the pinned Network package
+      - name: Exercise baseline discovery and upgrade without publishing
+        if: github.event_name == 'pull_request'
         working-directory: testing/simulated
-        run: python3 -B -m unittest live_versions
-      - name: Exercise the updater without publishing changes
-        run: python3 -I testing/simulated/simulated.py --update-versions
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT python3 -B -m unittest live_versions
+      - name: Discover and test stable releases
+        id: upgrade
+        if: github.event_name != 'pull_request'
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_OUTPUT python3 -I testing/simulated/simulated.py --update-versions
 
+  # Never run downloaded installers on the runner with repository write access.
   update:
-    if: github.event_name != 'pull_request' && github.repository == 'alexklibisz/terraform-provider-terrifi' && github.ref == 'refs/heads/main'
+    needs: discover
+    if: github.event_name != 'pull_request' && github.repository == 'alexklibisz/terraform-provider-terrifi' && github.ref == 'refs/heads/main' && needs.discover.outputs.pins != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -43,8 +51,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check stable releases and verify new artifacts
-        run: python3 -I testing/simulated/simulated.py --update-versions
+      - name: Validate and apply the tested manifest
+        env:
+          VERIFIED_PINS: ${{ needs.discover.outputs.pins }}
+        run: python3 -I testing/simulated/simulated.py --apply-versions
       - name: Open or refresh the version PR
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
@@ -58,4 +68,4 @@ jobs:
           body: |
             Updates the pinned components for simulated acceptance tests. Review the
             versions and checksums, then select **Approve workflows to run** to start CI.
-            If OS Server changed, verify the bundled Network baseline before merging.
+            The bundled Network baseline was measured before the verified upgrade.

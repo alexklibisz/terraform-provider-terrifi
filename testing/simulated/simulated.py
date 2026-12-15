@@ -61,10 +61,6 @@ def load_pins(path):
 
 VERSIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "versions.json")
 PINS = load_pins(VERSIONS)
-OS_VERSION = PINS["os_server"]["version"]
-INSTALLER = (PINS["os_server"]["url"], PINS["os_server"]["sha256"])
-BASELINE = PINS["os_server"]["baseline_network"]  # Network bundled with the pinned OS Server
-DEBS = tuple((d["product"], d["version"], d["sha256"]) for d in PINS["debs"])  # (product, dpkg version, sha256)
 
 def log(key, value=""):
     v = re.sub(r"[^A-Za-z0-9 .:+~=_()|/,<>;-]", "?", str(value))[:200] or "none"
@@ -214,21 +210,22 @@ def write_pins(path, pins):
         os.unlink(tmp)
         raise
 
-def update_versions(path=VERSIONS):
+def update_versions(path=VERSIONS, *, verify_current=False):
     """Upgrade the pins in path to the latest verified releases; return a concise summary.
 
     Network and OS Server follow their latest release; Matter follows the exact version
     the new Network package depends on. Every changed artifact is downloaded and checked
     against its metadata sha256, and the file is replaced only after all checks pass.
-    Nothing is installed or executed.
+    Normally skip unchanged releases. PR previews exercise the full upgrade even then.
     """
     pins = load_pins(path)
     new = copy.deepcopy(pins)
     os_pin, (matter, network) = new["os_server"], new["debs"]
     changes = []
+    verified = {}
     with tempfile.TemporaryDirectory(prefix="uos-update-") as work:
         def take(pin, product, platform, version=None):
-            """(url, path) of a verified newer release, or None when the pin is current."""
+            """Return the verified release URL or None when already current."""
             meta = metadata(os.path.join(work, f"{product}.json"), product, platform, version)
             found, digest = latest(meta, product, platform)
             if version and found != version:
@@ -239,21 +236,30 @@ def update_versions(path=VERSIONS):
             url = pick_href(meta, product, found, digest, platform, _OS_URL if is_os else _DEB_URL)
             dest = os.path.join(work, product)
             fetch(url, dest, digest, *((2 << 30, 90) if is_os else (700 << 20, 35)))
+            verified[product] = dest
             changes.append(f"{product} {pin['version']} -> {found}")
             pin.update(version=found, sha256=digest)
-            return url, dest
+            return url
 
         if os_new := take(os_pin, OS_PRODUCT, OS_PLATFORM):
-            os_pin["url"] = os_new[0]
-            changes[-1] += (f" (baseline_network {os_pin['baseline_network']} kept;"
-                            " install refuses a different bundled Network, so review it then)")
-        if net := take(network, DEB_ORDER[1], PLATFORM):
-            need = required_matter(deb_control(net[1]), network["version"])
-            if upgrade(DEB_ORDER[0], matter, need):
-                take(matter, DEB_ORDER[0], PLATFORM, need)
-                changes[-1] += f" (required by {DEB_ORDER[1]} {network['version']})"
+            os_pin["url"] = os_new
+        net = take(network, DEB_ORDER[1], PLATFORM)
+        if not changes and not verify_current:
+            return "versions.json unchanged: pins match the latest releases"
+        if not net:
+            dest = os.path.join(work, "unifi")
+            fetch_deb(network["product"], network["version"], network["sha256"], dest)
+            verified[network["product"]] = dest
+        need = required_matter(deb_control(verified[network["product"]]), network["version"])
+        if upgrade(DEB_ORDER[0], matter, need):
+            take(matter, DEB_ORDER[0], PLATFORM, need)
+            changes[-1] += f" (required by {DEB_ORDER[1]} {network['version']})"
+        _, baseline = install(new, discover=True, verified=verified)
+        if baseline != os_pin["baseline_network"]:
+            changes.append(f"baseline_network {os_pin['baseline_network']} -> {baseline}")
+            os_pin["baseline_network"] = baseline
     if not changes:
-        return "versions.json unchanged: pins match the latest releases"
+        return "versions.json unchanged: verified current installation"
     write_pins(path, new)
     return "\n".join(["versions.json updated:", *changes])
 
@@ -323,20 +329,30 @@ def metrics(t0):
     log("metrics mem avail|total", f"{mem.get('MemAvailable')}|{mem.get('MemTotal')}")
     log("metrics disk free GiB", f"{shutil.disk_usage('/').free / 2**30:.1f}")
 
-def install():
-    """Install the pinned UniFi OS Server and Network; return the namespace init's host pid."""
+def install(pins=PINS, *, discover=False, verified=None):
+    """Return the namespace PID and bundled version only after the upgrade is serving."""
+    check_pins(pins)
+    os_pin = pins["os_server"]
+    packages = [(d["product"], d["version"], d["sha256"]) for d in pins["debs"]]
+    verified = verified or {}
     guard(os.environ)
     if os.geteuid() != 0:
         raise InstallError("refusing: must run as root (sudo python3 -I)")
     t0 = time.monotonic()
     work = tempfile.mkdtemp(prefix="uos-", dir=os.environ.get("RUNNER_TEMP"))
     try:
-        dl, debs = os.path.join(work, "dl"), [os.path.join(work, f"{p}.deb") for p, _, _ in DEBS]
+        dl, debs = os.path.join(work, "dl"), [os.path.join(work, f"{p}.deb") for p, _, _ in packages]
         os.mkdir(dl)
         installer = os.path.join(dl, "uosserver-installer")
-        fetch(INSTALLER[0], installer, INSTALLER[1], 2 << 30, 90)
-        for (product, version, digest), path in zip(DEBS, debs):
-            fetch_deb(product, version, digest, path)
+        if OS_PRODUCT in verified:
+            shutil.move(verified[OS_PRODUCT], installer)
+        else:
+            fetch(os_pin["url"], installer, os_pin["sha256"], 2 << 30, 90)
+        for (product, version, digest), path in zip(packages, debs):
+            if product in verified:
+                shutil.move(verified[product], path)
+            else:
+                fetch_deb(product, version, digest, path)
         os.chmod(installer, 0o700)
 
         missing = [p for p in PREREQS if "ok installed" not in run(["dpkg-query", "-W", "-f=${Status}", p], 10).stdout]
@@ -368,11 +384,13 @@ def install():
         base = qver("unifi")
         log("namespace pid|userns", f"{pid}|{'own' if own_user else 'host'}")
         log("baseline unifi|unifi-core", f"{base}|{qver('unifi-core')}")
-        if base != f"{BASELINE} ii":
+        baseline = base.removesuffix(" ii")
+        if (not base.endswith(" ii") or not re.fullmatch(_PIN, baseline)
+                or (not discover and baseline != os_pin["baseline_network"])):
             raise InstallError(f"unexpected baseline Network {base}")
 
-        cdebs = [f"/tmp/terrifi-{p}.deb" for p, _, _ in DEBS]
-        for (product, _, digest), src, dst in zip(DEBS, debs, cdebs):
+        cdebs = [f"/tmp/terrifi-{p}.deb" for p, _, _ in packages]
+        for (product, _, digest), src, dst in zip(packages, debs, cdebs):
             with open(src, "rb") as f:
                 ns(["tee", dst], 20, False, False, stdin=f, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if ns(["sha256sum", dst], 10).stdout.split()[:1] != [digest]:
@@ -390,7 +408,7 @@ def install():
         r = ns(["dpkg", "--force-confdef", "--force-confold", "-i", *cdebs], 90)
         errors = sum(l.startswith("dpkg: error") for l in (r.stdout + r.stderr).splitlines())
         log("dpkg -i exit|seconds|errors", f"{r.returncode}|{time.monotonic() - t:.0f}|{errors}")
-        for product, version, _ in DEBS:
+        for product, version, _ in packages:
             log(f"package {product}", got := qver(product))
             if r.returncode or got != f"{version} ii":
                 raise InstallError(f"{product} {version} not installed")
@@ -398,15 +416,15 @@ def install():
         def runtime():  # meta.up is absent on 11.x; server_version is the runtime signal.
             out = run(["nsenter", f"--target={pid}", "--net", "--", "curl", "-s", "--max-time", "2",
                        "http://127.0.0.1:8081/status"], 4).stdout
-            return "ActiveState=active" in svc().split() and network_ready(server_version(out), DEBS[1][1])
+            return "ActiveState=active" in svc().split() and network_ready(server_version(out), packages[1][1])
 
         t = time.monotonic()
         ready = wait(90, runtime)
         log("service|runtime :8081", f"{svc()}|{'ready' if ready else 'not ready'} after {time.monotonic() - t:.0f}s")
         if not ready:
-            raise InstallError(f"Network {DEBS[1][1]} service or runtime not ready")
-        log("RESULT", f"PASS Network {DEBS[1][1]} active and serving, namespace pid {pid}")
-        return pid
+            raise InstallError(f"Network {packages[1][1]} service or runtime not ready")
+        log("RESULT", f"PASS Network {packages[1][1]} active and serving, namespace pid {pid}")
+        return pid, baseline
     finally:
         shutil.rmtree(work, ignore_errors=True)
         metrics(t0)
@@ -491,13 +509,24 @@ def main(argv):
         print(check_versions())
         return
     if argv == ["--update-versions"]:
+        output = os.environ.pop("GITHUB_OUTPUT", None)
         print(update_versions())
+        pins = load_pins(VERSIONS)
+        if output and pins != PINS:
+            with open(output, "a", encoding="utf-8") as stream:
+                print("pins=" + json.dumps(pins), file=stream)
+        return
+    if argv == ["--apply-versions"]:
+        pins = json.loads(os.environ["VERIFIED_PINS"])
+        check_pins(pins)
+        write_pins(VERSIONS, pins)
         return
     if argv:
-        raise SystemExit("usage: simulated.py [--check-versions | --update-versions]")
+        raise SystemExit("usage: simulated.py [--check-versions | --update-versions | --apply-versions]")
     guard(os.environ)
     output = os.environ.pop("GITHUB_OUTPUT")
-    values = setup(install())
+    pid, _ = install()
+    values = setup(pid)
     with open(output, "a", encoding="utf-8") as stream:
         stream.write(values)
 

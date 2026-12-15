@@ -112,9 +112,9 @@ Nightly runs, manual runs and PRs that change the installer show pinned and avai
 python3 testing/simulated/simulated.py --check-versions
 ```
 
-**Update simulated UniFi versions** runs nightly at 05:17 UTC or manually from `main`. It runs `python3 -I testing/simulated/simulated.py --update-versions` and opens or refreshes a single PR from `automation/simulated-unifi` when the manifest changes. The updater verifies new downloads without installing them. Network determines the required Matter version, so a newer Matter release alone does not trigger a bump.
+**Update simulated UniFi versions** runs nightly at 05:17 UTC or manually from `main`. If OS Server and Network are current, it skips installation. Otherwise `simulated.py --update-versions` verifies the downloads on a disposable GitHub-hosted runner, installs OS Server, records the bundled Network version, and performs the same upgrade as simulated CI. Only after the expected packages are installed and Network is serving does a separate runner open or refresh a manifest-only PR from `automation/simulated-unifi`. Network determines the required Matter version, so a newer Matter release alone does not trigger a bump.
 
-The built-in `GITHUB_TOKEN` requires **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests**. The workflow never approves or merges a PR. Review the diff, select **Approve workflows to run**, and check the full simulated suite before merging. For OS Server updates, verify the bundled Network baseline. If it changes, confirm the new version in CI and update the baseline explicitly. Do not accept a new checksum for an unchanged release without investigating.
+The built-in `GITHUB_TOKEN` requires **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests**. The workflow never approves or merges a PR. Review the diff, select **Approve workflows to run**, and check the full simulated suite before merging. Regular CI checks the measured baseline against the committed manifest. Do not accept a new checksum for an unchanged release without investigating.
 
 Test the installer logic locally with `python3 -B -m unittest discover -s testing/simulated`. Do not run the installer on a development machine.
 
@@ -185,4 +185,3 @@ Manual review commands also work for PRs targeting a branch other than `main`, i
 Re-requesting a review from CodeRabbit through the GitHub UI starts a full review as well.
 Review progress and findings appear on the PR from `coderabbitai[bot]`.
 Leave **Autofix** unchecked when you only want feedback.
-

@@ -32,10 +32,6 @@ class LoadPinsTest(unittest.TestCase):
     def test_bundled_file_is_valid_and_drives_constants(self):
         pins = simulated.load_pins(simulated.VERSIONS)
         self.assertEqual(simulated.PINS, pins)
-        self.assertEqual(simulated.OS_VERSION, pins["os_server"]["version"])
-        self.assertEqual(simulated.INSTALLER, (pins["os_server"]["url"], pins["os_server"]["sha256"]))
-        self.assertEqual(simulated.BASELINE, pins["os_server"]["baseline_network"])
-        self.assertEqual(simulated.DEBS, tuple((d["product"], d["version"], d["sha256"]) for d in pins["debs"]))
 
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as d:
@@ -198,6 +194,7 @@ class UpdateVersionsTest(unittest.TestCase):
             self.original = f.read()
         self.feed = current_feed()
         self.control = None
+        self.install = self.enterContext(mock.patch.object(simulated, "install", return_value=(123, "10.6.109-36013-1")))
 
     def update(self):
         def run(args, seconds, *a, **kw):
@@ -219,6 +216,7 @@ class UpdateVersionsTest(unittest.TestCase):
     def test_noop_when_current(self):
         self.feed.release("unifi-matter-controller", simulated.PLATFORM, "9.9.9")  # newer Matter is ignored
         summary = self.update()
+        self.install.assert_not_called()
         self.assertIn("unchanged", summary)
         self.assertUntouched()
         self.assertTrue(all(u.startswith(simulated.FW_API) for u in self.feed.urls))
@@ -250,15 +248,36 @@ class UpdateVersionsTest(unittest.TestCase):
         self.assertEqual(pins["debs"][1]["version"], "11.2.1-1-1")
         self.assertNotIn("unifi-matter-controller 1.0.3 ->", summary)
 
-    def test_os_upgrade_keeps_baseline_for_review(self):
+    def test_os_only_rechecks_pinned_network_dependency(self):
+        self.feed.release(simulated.OS_PRODUCT, simulated.OS_PLATFORM, "6.0.30")
+        self.new_network(PINS["debs"][1]["version"], "1.0.3")
+        self.network["sha256_checksum"] = PINS["debs"][1]["sha256"]
+        def fetch(product, version, digest, dest):
+            self.assertEqual(version, PINS["debs"][1]["version"])
+            self.feed.download(self.network["_links"]["data"]["href"], dest, 100, 10)
+        with mock.patch.object(simulated, "fetch_deb", fetch):
+            self.update()
+        self.assertTrue(self.install.call_args.kwargs["discover"])
+        self.assertEqual(simulated.load_pins(self.path)["debs"], PINS["debs"])
+
+    def test_failed_upgrade_never_writes(self):
+        self.new_network(matter="1.0.3")
+        self.install.side_effect = simulated.InstallError("not ready")
+        with self.assertRaisesRegex(simulated.InstallError, "not ready"):
+            self.update()
+        self.assertUntouched()
+
+    def test_os_upgrade_records_observed_baseline(self):
+        self.new_network(matter="1.0.3")
+        self.install.return_value = (123, "10.6.110-1")
         row = self.feed.release(simulated.OS_PRODUCT, simulated.OS_PLATFORM, "6.0.30")
         summary = self.update()
         os_pin = simulated.load_pins(self.path)["os_server"]
         self.assertEqual(os_pin, {"version": "6.0.30", "url": row["_links"]["data"]["href"],
-                                  "sha256": sha(b"unifi-os-server-6.0.30"), "baseline_network": "10.6.109-36013-1"})
+                                  "sha256": sha(b"unifi-os-server-6.0.30"), "baseline_network": "10.6.110-1"})
         self.assertIn("unifi-os-server 6.0.24 -> 6.0.30", summary)
         self.assertIn("baseline", summary)
-        self.assertIn(row["_links"]["data"]["href"], self.feed.urls)
+        self.assertEqual(self.install.call_args.args[0], simulated.load_pins(self.path))
 
     def test_refusals_leave_file_untouched(self):
         def drift(): self.feed.release("unifi", simulated.PLATFORM, "11.1.61-38169-1", digest="4" * 64)
@@ -296,6 +315,12 @@ class MainUpdateTest(unittest.TestCase):
         update.assert_called_once_with()
         self.assertEqual(out.getvalue(), "summary\n")
         inst.assert_not_called()
+
+    def test_publisher_validates_before_writing(self):
+        with mock.patch.dict(os.environ, {"VERIFIED_PINS": "{}"}), mock.patch.object(simulated, "write_pins") as write:
+            with self.assertRaises(simulated.InstallError):
+                simulated.main(["--apply-versions"])
+            write.assert_not_called()
 
     def test_rejects_extra_args(self):
         with mock.patch.object(simulated, "update_versions") as update, self.assertRaises(SystemExit):
