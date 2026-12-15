@@ -1,0 +1,34 @@
+# Spike 001: boot official UniFi OS Server on a GitHub-hosted runner and
+# observe the bundled UniFi Network version. See spikes/001-unifi-os/README.md.
+# Runs only on pushes to the spike branch; uses no secrets and no HIL hardware.
+name: Spike - UniFi OS on hosted runner
+
+on:
+  push:
+    branches:
+      - spike/unifi-os-hosted-runner
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: UniFi OS Server boot probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Probe (download and hash installer, never execute; probe prerequisites)
+        timeout-minutes: 15
+        run: bash spikes/001-unifi-os/run.sh probe
+      - name: Boot (only if the pinned sha256 matches)
+        timeout-minutes: 30
+        run: bash spikes/001-unifi-os/run.sh boot
