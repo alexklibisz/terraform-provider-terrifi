@@ -20,7 +20,9 @@ UOS_URL="https://fw-download.ubnt.com/data/unifi-os-server/e092-linux-x64-6.0.24
 UOS_API_URL="https://download.svc.ui.com/v1/downloads/products/slugs/unifi-os-server"
 # Fill in from a reviewed `probe` run before `boot` will execute anything.
 # Empty means: never execute the installer.
-UOS_SHA256=""
+# Trust on first use: run 49573029167 matched the official API URL and
+# version. The vendor entry does not include an independent checksum.
+UOS_SHA256="521b5ba4c627ad8a67e847a7bc935927db98892c2f93188a8f88f803df1cbcd4"
 EXPECTED_NETWORK_MAJOR="11"
 READY_TIMEOUT_SECONDS="${READY_TIMEOUT_SECONDS:-1200}"
 
@@ -170,7 +172,7 @@ boot() {
   kv "installer exit code" "$rc"
   kv "installer seconds" "$((SECONDS - start))"
   if (( rc != 0 )); then
-    log "installer log excerpt (redacted):"; tail -n 30 "$LOG_DIR/installer.log" | redact
+    die "installer exited with status $rc"
   fi
 
   kv "uosserver user" "$(id uosserver >/dev/null 2>&1 && echo present || echo absent)"
