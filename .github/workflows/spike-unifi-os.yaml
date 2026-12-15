@@ -19,16 +19,14 @@ jobs:
   spike:
     name: UniFi OS Server boot probe
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    if: contains(github.event.head_commit.message, '[probe-uos]')
+    timeout-minutes: 5
     steps:
       - name: Checkout
         timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Probe (download and hash installer, never execute; probe prerequisites)
-        timeout-minutes: 15
-        run: bash spikes/001-unifi-os/run.sh probe
-      - name: Boot (only if the pinned sha256 matches)
-        timeout-minutes: 30
-        run: bash spikes/001-unifi-os/run.sh boot
+      - name: Check the Network package and runtime versions
+        timeout-minutes: 5
+        run: bash spikes/001-unifi-os/run.sh

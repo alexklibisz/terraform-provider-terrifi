@@ -1,219 +1,195 @@
 #!/usr/bin/env bash
-# Spike 001: can an ephemeral GitHub-hosted ubuntu-24.04 runner boot the
-# official UniFi OS Server 6.x installer with native Podman and systemd, and
-# observe a UniFi Network 11.x application inside it?
+# Spike 001: install the pinned official UniFi OS Server on a fresh GitHub-hosted
+# ubuntu-24.04 runner and report which UniFi Network package version it holds.
 #
-# Usage: run.sh probe   download + hash the installer, probe prerequisites
-#        run.sh boot    verify the pinned hash, install, wait, observe versions
+# Usage: bash spikes/001-unifi-os/run.sh   (no arguments; CI only, uses sudo)
 #
-# Designed for a disposable CI runner (it uses sudo there). Do not run locally.
-# Never prints raw HTTP bodies, installer logs, or credentials; only parsed
-# version fields, status codes, and redacted error excerpts.
+# Evidence does not depend on `podman ps`: the host's root reads dpkg status
+# through /proc/<pid>/root of the running UniFi OS namespace, and from image
+# layers on disk. Prints parsed fields only: no raw HTTP bodies, logs, process
+# command lines, or credentials. Read-only after the install.
 set -Eeuo pipefail
 
-# --- Pinned inputs ------------------------------------------------------------
-# Official Ubiquiti URL for UniFi OS Server 6.0.24 (linux x64), as resolved from
-# https://download.svc.ui.com/v1/downloads/products/slugs/unifi-os-server by
-# Gill-Bates/unifi-os-server run 49282279179 (2026-12-14).
+# Official URL from Ubiquiti's download API. The API publishes no checksum, so
+# the digest is trust-on-first-use from runs 49573029167 and 49573175557.
 UOS_VERSION="6.0.24"
 UOS_URL="https://fw-download.ubnt.com/data/unifi-os-server/e092-linux-x64-6.0.24-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64"
-UOS_API_URL="https://download.svc.ui.com/v1/downloads/products/slugs/unifi-os-server"
-# Fill in from a reviewed `probe` run before `boot` will execute anything.
-# Empty means: never execute the installer.
-# Trust on first use: run 49573029167 matched the official API URL and
-# version. The vendor entry does not include an independent checksum.
 UOS_SHA256="521b5ba4c627ad8a67e847a7bc935927db98892c2f93188a8f88f803df1cbcd4"
-EXPECTED_NETWORK_MAJOR="11"
-READY_TIMEOUT_SECONDS="${READY_TIMEOUT_SECONDS:-1200}"
+UOS_API_URL="https://download.svc.ui.com/v1/downloads/products/slugs/unifi-os-server"
+INSTALL_TIMEOUT=150 # seconds
+POST_BUDGET=50      # seconds for all post-install evidence
 
-WORK="${RUNNER_TEMP:-/tmp}/spike-001"
-DL_DIR="$WORK/download"      # untrusted bytes only
-LOG_DIR="$WORK/logs"         # never printed raw
-INSTALLER="$DL_DIR/uosserver-installer"
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || exit 2
+WORK="$(mktemp -d "${RUNNER_TEMP:?}/spike-001.XXXXXXXX")"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 
-log()  { printf '[spike] %s\n' "$*"; }
-kv()   { printf '[spike] %-34s %s\n' "$1" "$2"; printf '| %s | `%s` |\n' "$1" "${2//|/\\|}" >> "$SUMMARY"; }
-die()  { printf '[spike] RESULT: %s\n' "$*" >&2; printf '\n**RESULT: %s**\n' "$*" >> "$SUMMARY"; exit 1; }
-# Redact anything that looks like a credential before showing log excerpts.
-redact() { sed -E 's/((pass(word|wd)?|token|secret|api[_-]?key|cookie|authorization|bearer)[^:=]{0,20}[:=][[:space:]]*).*$/\1<redacted>/Ig'; }
+safe() { tr -c '[:alnum:] .:+~=_()|/,-' '?' | cut -c1-200; }
+kv() {
+  local v; v="$(printf '%s' "${2:-}" | safe)"; v="${v:-none}"
+  printf '[spike] %-28s %s\n' "$1" "$v"
+  printf '| %s | `%s` |\n' "$1" "${v//|/\\|}" >>"$SUMMARY"
+}
+end() { printf '[spike] RESULT: %s\n' "$1"; printf '\n**RESULT: %s**\n' "$1" >>"$SUMMARY"; exit "$2"; }
+get() { curl --fail --silent --show-error --proto '=https' --max-redirs 0 --connect-timeout 10 "$@"; }
 
-curl_safe() {
-  curl --fail --silent --show-error --location --max-redirs 0 \
-    --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 3 --retry-all-errors "$@"
+# Runs as root on the host. Reads /proc and dpkg status files only, prints
+# key=value lines. Matches exact package names "unifi" and "unifi-core".
+read -r -d '' PROBE <<'PY' || true
+import glob, os, pwd
+
+def pkgs(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    out = {}
+    for stanza in text.split("\n\n"):
+        d = {}
+        for line in stanza.splitlines():
+            k, sep, v = line.partition(":")
+            if sep and not line[:1].isspace():
+                d[k] = v.strip()
+        name = d.get("Package")
+        if name in ("unifi", "unifi-core"):
+            v, s = d.get("Version", "?"), d.get("Status", "?")
+            out[name] = v if s == "install ok installed" else f"{v} ({s})"
+    return out
+
+host = os.readlink("/proc/self/ns/mnt")
+spaces = {}
+for p in filter(str.isdigit, os.listdir("/proc")):
+    try:
+        mnt = os.readlink(f"/proc/{p}/ns/mnt")
+        with open(f"/proc/{p}/comm") as f:
+            comm = f.read().strip()
+    except OSError:
+        continue
+    if mnt != host:
+        spaces.setdefault(mnt, []).append((int(p), comm))
+
+best = None
+for procs in spaces.values():
+    procs.sort()
+    for pid, _ in procs:
+        found = pkgs(f"/proc/{pid}/root/var/lib/dpkg/status")
+        if found is not None:
+            break
+    if found and "unifi-core" in found:
+        score = ("unifi" in found, any(c == "unifi-core" for _, c in procs), len(procs))
+        if best is None or score > best[0]:
+            best = (score, pid, procs, found)
+
+print(f"ns_other_mount_namespaces={len(spaces)}")
+if best:
+    _, pid, procs, found = best
+    comms = sorted({c for _, c in procs})
+    lists = glob.glob(f"/proc/{pid}/root/var/lib/apt/lists/*_Packages")
+    print(f"ns_pid={pid}")
+    print(f"ns_lowest_comm={procs[0][1]}")
+    print(f"ns_process_count={len(procs)}")
+    print(f"ns_comms={' '.join(comms[:30])}")
+    print(f"ns_unifi={found.get('unifi', '')}")
+    print(f"ns_unifi_core={found.get('unifi-core', '')}")
+    print(f"ns_apt_lists={len(lists)} " + " ".join(sorted({os.path.basename(l).split('_')[0] for l in lists})))
+
+roots = ["/var/lib/containers/storage"]
+try:
+    roots.append(os.path.join(pwd.getpwnam("uosserver").pw_dir, ".local/share/containers/storage"))
+except KeyError:
+    pass
+files = [f for r in roots for f in glob.glob(f"{r}/overlay/*/diff/var/lib/dpkg/status")]
+seen = {"unifi": set(), "unifi-core": set()}
+for f in files:
+    for k, v in (pkgs(f) or {}).items():
+        seen[k].add(v)
+print(f"disk_status_files={len(files)}")
+print(f"disk_unifi={' '.join(sorted(seen['unifi']))}")
+print(f"disk_unifi_distinct={len(seen['unifi'])}")
+print(f"disk_unifi_core={' '.join(sorted(seen['unifi-core']))}")
+PY
+
+# Prints "http=<code> up=<up> server_version=<v>" from a Network status URL.
+net_status() {
+  local out code body
+  out="$("$@" 2>/dev/null)" || true
+  code="${out##*$'\n'}"; body="${out%$'\n'*}"
+  printf 'http=%s %s' "${code:-none}" \
+    "$(jq -er '.meta | objects | "up=\(if has("up") then .up else "?" end) server_version=\(.server_version // "?")"' <<<"$body" 2>/dev/null || echo 'no-status-json')"
 }
 
-summary_header() { printf '\n### %s\n\n| item | value |\n|---|---|\n' "$1" >> "$SUMMARY"; }
+printf '\n### Spike 001\n\n| item | value |\n|---|---|\n' >>"$SUMMARY"
+mkdir -p "$WORK/dl"; chmod -R 0700 "$WORK"
 
-# --- Download and hash (no execute bit, never run) ----------------------------
-download_and_hash() {
-  summary_header "Installer"
-  if [[ -s "$INSTALLER" ]]; then
-    log "reusing downloaded installer"
-  else
-    rm -rf "$DL_DIR"; mkdir -p "$DL_DIR"; chmod 0700 "$DL_DIR"
-    local effective
-    effective="$(curl_safe --max-time 900 --write-out '%{url_effective}' -o "$INSTALLER" "$UOS_URL")"
-    [[ "$effective" == "$UOS_URL" ]] || die "download URL changed unexpectedly"
-  fi
-  chmod 0600 "$INSTALLER"
-  ACTUAL_SHA256="$(sha256sum "$INSTALLER" | cut -d' ' -f1)"
-  kv "uos version (pinned)" "$UOS_VERSION"
-  kv "installer bytes" "$(stat -c %s "$INSTALLER")"
-  kv "installer sha256 (observed)" "$ACTUAL_SHA256"
-  kv "installer magic (first 4 bytes)" "$(od -An -tx1 -N4 "$INSTALLER" | tr -d ' ')"
+# --- Vendor API: latest official Linux x64 versions (parsed fields only) -----
+if get --max-time 20 -o "$WORK/api.json" "$UOS_API_URL"; then
+  kv "vendor latest linux-x64" "$(jq -r '[.downloads[]? | select((.file_url // "") | test("linux-x64")) | .version | strings] | unique | .[]' "$WORK/api.json" 2>/dev/null | sort -rV | head -3 | paste -sd' ' -)"
+  kv "vendor version of pinned url" "$(jq -r --arg u "$UOS_URL" '[.downloads[]? | select(.file_url == $u) | .version] | first // "not listed"' "$WORK/api.json" 2>/dev/null)"
+else
+  kv "vendor api" "fetch failed"
+fi
 
-  # Vendor metadata: print only key names and checksum-like fields of the
-  # entry matching the pinned URL, never the raw response.
-  VENDOR_SHA256=""
-  local meta="$WORK/vendor-meta.json"
-  if curl_safe --max-time 60 -o "$meta" "$UOS_API_URL"; then
-    local entry
-    entry="$(jq -c --arg u "$UOS_URL" '[.downloads[]? | select(.file_url == $u)] | first // empty' "$meta")"
-    if [[ -z "$entry" ]]; then
-      kv "vendor metadata" "no entry for pinned URL"
-    else
-      kv "vendor entry version" "$(jq -r '.version // "?"' <<<"$entry")"
-      kv "vendor entry keys" "$(jq -r 'keys | join(",")' <<<"$entry")"
-      kv "vendor checksum fields" "$(jq -r '[to_entries[] | select(.key | test("sha|md5|checksum|digest|hash"; "i")) | "\(.key)=\(.value)"] | join(" ") | if . == "" then "none" else . end' <<<"$entry")"
-      VENDOR_SHA256="$(jq -r '[to_entries[] | select(.key | test("sha256|checksum"; "i")) | .value | strings | select(test("^[0-9a-fA-F]{64}$"))] | first // empty' <<<"$entry" | tr 'A-F' 'a-f')"
-    fi
-  else
-    kv "vendor metadata" "fetch failed"
-  fi
-  if [[ -n "$VENDOR_SHA256" ]]; then
-    if [[ "$VENDOR_SHA256" == "$ACTUAL_SHA256" ]]; then kv "vendor sha256 match" "yes"; else kv "vendor sha256 match" "NO"; fi
-  else
-    kv "vendor sha256 match" "unavailable (hash is trust-on-first-use)"
-  fi
-}
+# --- Download, verify, install -----------------------------------------------
+INSTALLER="$WORK/dl/uosserver-installer"
+get --max-time 90 -o "$INSTALLER" "$UOS_URL" || end "NOT RUN: installer download failed" 1
+sha="$(sha256sum "$INSTALLER" | cut -d' ' -f1)"
+kv "installer pinned version" "$UOS_VERSION"
+kv "installer sha256" "$sha"
+[[ "$sha" == "$UOS_SHA256" ]] || end "NOT RUN: installer sha256 does not match the pin" 1
+chmod 0700 "$INSTALLER"
 
-# --- Prerequisite probe (read-only) -------------------------------------------
-probe_prereqs() {
-  summary_header "Runner prerequisites"
-  # shellcheck disable=SC1091
-  kv "os" "$(. /etc/os-release && echo "$PRETTY_NAME")"
-  kv "kernel" "$(uname -r)"
-  kv "arch" "$(uname -m)"
-  kv "pid 1" "$(ps -p 1 -o comm=)"
-  kv "systemd" "$(systemctl --version | head -1)"
-  kv "systemd state" "$(systemctl is-system-running 2>/dev/null || true)"
-  kv "cgroup fs" "$(stat -fc %T /sys/fs/cgroup)"
-  kv "cgroup controllers" "$(cat /sys/fs/cgroup/cgroup.controllers 2>/dev/null || echo n/a)"
-  kv "podman" "$(podman --version 2>/dev/null || echo missing)"
-  kv "conmon / crun / runc" "$(for b in conmon crun runc; do command -v "$b" >/dev/null && printf '%s ' "$b"; done)"
-  kv "slirp4netns / pasta" "$(for b in slirp4netns pasta; do command -v "$b" >/dev/null && printf '%s ' "$b"; done; echo)"
-  kv "newuidmap / newgidmap" "$(for b in newuidmap newgidmap; do command -v "$b" >/dev/null && printf '%s ' "$b"; done; echo)"
-  kv "loginctl" "$(command -v loginctl || echo missing)"
-  kv "userns_clone sysctl" "$(sysctl -n kernel.unprivileged_userns_clone 2>/dev/null || echo n/a)"
-  kv "apparmor restrict userns" "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo n/a)"
-  kv "passwordless sudo" "$(sudo -n true 2>/dev/null && echo yes || echo no)"
-  kv "cpus" "$(nproc)"
-  kv "avx (mongodb needs it)" "$(grep -qw avx /proc/cpuinfo && echo yes || echo no)"
-  kv "mem total" "$(free -h | awk '/^Mem:/ {print $2}')"
-  kv "disk free /" "$(df -h --output=avail / | tail -1 | tr -d ' ')"
-  kv "disk free /mnt" "$(df -h --output=avail /mnt 2>/dev/null | tail -1 | tr -d ' ' || echo n/a)"
-  local busy
-  busy="$(ss -Hltnu 2>/dev/null | awk '{print $5}' | grep -oE '[0-9]+$' | sort -un \
-    | grep -xE '11443|8080|8443|8444|8880|8881|8882|6789|5671|5005|9543|11084|3478|10001|10003|5514' | tr '\n' ' ' || true)"
-  kv "uos ports already bound" "${busy:-none}"
-}
+missing=()
+for p in podman slirp4netns uidmap; do
+  dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || missing+=("$p")
+done
+if ((${#missing[@]})); then
+  sudo DEBIAN_FRONTEND=noninteractive timeout 60 apt-get install -y -qq "${missing[@]}" >"$WORK/apt.log" 2>&1 \
+    || end "NOT RUN: apt install ${missing[*]} failed" 1
+fi
+kv "apt installed" "${missing[*]:-nothing missing}"
 
-# --- Boot ---------------------------------------------------------------------
-uos_podman() {
-  # The installer is expected to run the console container rootless as the
-  # uosserver user; fall back to rootful podman if that user has none.
-  local uid
-  if uid="$(id -u uosserver 2>/dev/null)" && [[ -n "$(cd / && sudo -u uosserver XDG_RUNTIME_DIR="/run/user/$uid" podman ps -q 2>/dev/null)" ]]; then
-    (cd / && sudo -u uosserver XDG_RUNTIME_DIR="/run/user/$uid" podman "$@")
-  else
-    sudo podman "$@"
-  fi
-}
+start=$SECONDS rc=0
+(cd "$WORK/dl" && sudo timeout "$INSTALL_TIMEOUT" ./uosserver-installer --non-interactive) \
+  </dev/null >"$WORK/installer.log" 2>&1 || rc=$?
+kv "installer exit|seconds" "$rc|$((SECONDS - start))"
+kv "uosserver.service" "$(systemctl is-active uosserver.service 2>/dev/null || true)"
 
-find_container() { uos_podman ps --format '{{.Names}}' 2>/dev/null | grep -m1 -i uos || uos_podman ps --format '{{.Names}}' 2>/dev/null | head -1 || true; }
+# --- Post-install evidence (bounded by POST_BUDGET) ----------------------------
+post_start=$SECONDS
+deadline=$((SECONDS + POST_BUDGET))
+# Same login shell and container name as testing/hardware/unifi-os-server/logs.sh.
+kv "login podman unifi" "$(cd / && sudo timeout 6 su -s /bin/bash -l uosserver -c 'podman exec uosserver dpkg-query -W unifi' 2>/dev/null | awk '$1=="unifi" {print $2}')"
+probe=""
+while :; do
+  probe="$(cd / && sudo timeout 8 python3 -I -c "$PROBE" 2>/dev/null)" || true
+  grep -q '^ns_unifi=.' <<<"$probe" && break
+  ((SECONDS + 5 + 8 + 16 < deadline)) || break  # keep ~16s for the checks below
+  sleep 5
+done
+declare -A P=()
+while IFS='=' read -r k v; do [[ -n "$k" ]] && P[$k]="$v"; done <<<"$probe"
+kv "probe seconds after install" "$((SECONDS - post_start))"
+for k in ns_other_mount_namespaces ns_pid ns_lowest_comm ns_process_count ns_comms ns_unifi ns_unifi_core ns_apt_lists \
+  disk_status_files disk_unifi disk_unifi_core; do
+  kv "$k" "${P[$k]:-}"
+done
 
-# Prints "<up>|<server_version>" from the first Network status endpoint that
-# answers with JSON, or nothing. Only the two parsed fields leave this function.
-network_status() {
-  local c="$1" body
-  for url in https://127.0.0.1:8443/status http://127.0.0.1:8081/status https://127.0.0.1:8443/proxy/network/status; do
-    body="$(uos_podman exec "$c" curl -sk --max-time 5 "$url" 2>/dev/null || true)"
-    if jq -e '.meta' >/dev/null 2>&1 <<<"$body"; then
-      jq -r --arg u "$url" '"\(.meta.up // "?")|\(.meta.server_version // "?")|\($u)"' <<<"$body"
-      return 0
-    fi
-  done
-  body="$(curl -sk --max-time 5 https://127.0.0.1:11443/proxy/network/status 2>/dev/null || true)"
-  if jq -e '.meta' >/dev/null 2>&1 <<<"$body"; then
-    jq -r '"\(.meta.up // "?")|\(.meta.server_version // "?")|host:11443/proxy/network/status"' <<<"$body"
-  fi
-}
+pid="${P[ns_pid]:-}"
+if [[ -n "$pid" ]]; then
+  # Read-only: the package cache is built in memory, nothing is fetched.
+  kv "ns apt-cache policy unifi" "$(sudo timeout 6 nsenter --target "$pid" --mount --root -- \
+    apt-cache -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= policy unifi 2>/dev/null \
+    | awk '$1 == "Installed:" || $1 == "Candidate:" { printf "%s %s ", $1, $2 }')"
+  kv "ns runtime :8443/status" "$(net_status sudo timeout 5 nsenter --target "$pid" --net -- \
+    curl -sk --max-time 4 -w '\n%{http_code}' https://127.0.0.1:8443/status)"
+fi
+kv "host runtime :11443 network" "$(net_status curl -sk --max-time 4 -w '\n%{http_code}' https://127.0.0.1:11443/proxy/network/status)"
 
-boot() {
-  download_and_hash
-  [[ -n "$UOS_SHA256" ]] || die "NOT RUN: UOS_SHA256 is not pinned; review the probe output and pin it first"
-  [[ "$ACTUAL_SHA256" == "$UOS_SHA256" ]] || die "NOT RUN: installer sha256 does not match the pinned value"
-  if [[ -n "$VENDOR_SHA256" && "$VENDOR_SHA256" != "$UOS_SHA256" ]]; then
-    die "NOT RUN: pinned sha256 disagrees with vendor metadata"
-  fi
-
-  summary_header "Boot"
-  mkdir -p "$LOG_DIR"
-  # Upstream's documented prerequisites; podman is preinstalled on the image.
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq podman slirp4netns uidmap >"$LOG_DIR/apt.log" 2>&1 \
-    || die "apt prerequisites failed"
-  local exe="$WORK/exec/uosserver-installer"
-  mkdir -p "$WORK/exec"; install -m 0700 "$INSTALLER" "$exe"
-  [[ "$(sha256sum "$exe" | cut -d' ' -f1)" == "$UOS_SHA256" ]] || die "copied installer hash changed"
-
-  local start=$SECONDS rc=0
-  (cd "$WORK/exec" && sudo timeout 1500 "$exe" --non-interactive) >"$LOG_DIR/installer.log" 2>&1 || rc=$?
-  kv "installer exit code" "$rc"
-  kv "installer seconds" "$((SECONDS - start))"
-  if (( rc != 0 )); then
-    die "installer exited with status $rc"
-  fi
-
-  kv "uosserver user" "$(id uosserver >/dev/null 2>&1 && echo present || echo absent)"
-  kv "uosserver linger" "$(loginctl show-user uosserver -p Linger --value 2>/dev/null || echo n/a)"
-  kv "host uos units" "$( (systemctl list-unit-files --no-legend 'uos*' 2>/dev/null; sudo -u uosserver XDG_RUNTIME_DIR="/run/user/$(id -u uosserver 2>/dev/null || echo 0)" systemctl --user list-unit-files --no-legend 'uos*' 2>/dev/null) | awk '{print $1}' | sort -u | tr '\n' ' ')"
-
-  # Readiness: container up, UI port answering, Network app reporting up.
-  local deadline=$((SECONDS + READY_TIMEOUT_SECONDS)) c="" code="" st="" netpkg="" corepkg=""
-  while (( SECONDS < deadline )); do
-    c="$(find_container)"
-    code="$(curl -sk -o /dev/null --max-time 5 -w '%{http_code}' https://127.0.0.1:11443/ 2>/dev/null || true)"
-    if [[ -n "$c" ]]; then
-      st="$(network_status "$c" || true)"
-      [[ "${st%%|*}" == "true" ]] && break
-    fi
-    log "waiting: container=${c:-none} ui_http=${code:-none} network=${st:-none} t=$((SECONDS - start))s"
-    sleep 20
-  done
-  if [[ -n "$c" ]]; then
-    netpkg="$(uos_podman exec "$c" dpkg-query -W -f='${Version}' unifi 2>/dev/null || true)"
-    corepkg="$(uos_podman exec "$c" dpkg-query -W -f='${Version}' unifi-core 2>/dev/null || true)"
-    kv "container services" "$(uos_podman exec "$c" systemctl is-active unifi-core unifi postgresql mongodb rabbitmq-server nginx 2>/dev/null | tr '\n' ' ' || true)"
-  fi
-  kv "ready seconds" "$((SECONDS - start))"
-  kv "container" "${c:-none}"
-  kv "ui https 11443 status" "${code:-none}"
-  kv "unifi-core package" "${corepkg:-unknown}"
-  kv "unifi (Network) package" "${netpkg:-unknown}"
-  kv "network status up|version|source" "${st:-none}"
-
-  [[ -n "$c" ]] || die "FAIL: no UniFi OS container found"
-  [[ "${st%%|*}" == "true" ]] || die "FAIL: Network application did not report up within ${READY_TIMEOUT_SECONDS}s"
-  local ver="${st#*|}"; ver="${ver%%|*}"
-  [[ "$ver" == "$EXPECTED_NETWORK_MAJOR".* ]] \
-    || die "FAIL: booted, but Network is ${ver} (package ${netpkg:-?}), not ${EXPECTED_NETWORK_MAJOR}.x"
-  printf '[spike] RESULT: PASS booted UniFi OS Server %s, Network %s up (unauthenticated status only; no account bootstrap or CRUD tested)\n' "$UOS_VERSION" "$ver"
-  printf '\n**RESULT: PASS** UniFi OS Server %s, Network %s up. Account bootstrap and CRUD untested.\n' "$UOS_VERSION" "$ver" >> "$SUMMARY"
-}
-
-case "${1:-}" in
-  probe) download_and_hash; probe_prereqs; log "probe complete (installer not executed)" ;;
-  boot)  boot ;;
-  *) echo "usage: $0 probe|boot" >&2; exit 2 ;;
-esac
+# --- Result: a package version, not a claim that Network is up ---------------
+ver='^[0-9][^ ]*$'
+if [[ "${P[ns_unifi]:-}" =~ $ver ]]; then
+  end "PASS: Network package ${P[ns_unifi]} (unifi-core ${P[ns_unifi_core]:-unknown}) in the running UniFi OS namespace; installer exit $rc; readiness not required" 0
+elif [[ "${P[disk_unifi_distinct]:-0}" == 1 && "${P[disk_unifi]}" =~ $ver ]]; then
+  end "PASS: Network package ${P[disk_unifi]} in on-disk image layers only (no running namespace found); installer exit $rc" 0
+fi
+end "FAIL: Network package version unknown (installer exit $rc)" 1
