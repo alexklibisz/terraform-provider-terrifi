@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These lifecycle tests check controller persistence on both acceptance targets,
-// including Network 10.6.106 in Docker. They do not check switch enforcement.
+// These lifecycle tests check controller persistence on both acceptance targets.
+// They do not check switch enforcement.
 func TestAccPortProfile_linkTuning(t *testing.T) {
 	name := fmt.Sprintf("tfacc-pp-link-%s", randomSuffix())
 	step := func(body string, checks ...resource.TestCheckFunc) resource.TestStep {

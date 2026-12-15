@@ -118,10 +118,10 @@ The built-in `GITHUB_TOKEN` requires **Settings → Actions → General → Work
 
 Test the installer logic locally with `python3 -B -m unittest discover -s testing/simulated`. Do not run the installer on a development machine.
 
-Local acceptance tests still use the standalone Network 10 Docker controller:
+Run simulated acceptance tests on GitHub Actions rather than on your development machine:
 
 ```sh
-task test:acc
+gh workflow run ci-simulated.yaml
 ```
 
 Acceptance tests against real hardware (requires `UNIFI_*` env vars):
@@ -130,10 +130,10 @@ Acceptance tests against real hardware (requires `UNIFI_*` env vars):
 task test:acc:hardware
 ```
 
-Run a single acceptance test:
+Run a single simulated acceptance test on a pushed branch:
 
 ```sh
-task test:acc -- -run TestAccDNSRecord_basic
+gh workflow run ci-simulated.yaml --ref "$(git branch --show-current)" -f test_filter=TestAccDNSRecord_basic
 ```
 
 ## Linting

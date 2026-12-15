@@ -85,13 +85,13 @@ resource "terrifi_firewall_policy_order" "iot_to_trusted" {
 
 | Setting | Usage | Simulated | Hardware-in-the-loop |
 | --- | --- | :---: | :---: |
-| `source_zone_id` | Select the source zone | ◻️ | ✅ |
-| `destination_zone_id` | Select the destination zone | ◻️ | ✅ |
-| `policy_ids` | Set an initial policy order | ◻️ | ✅ |
-| `policy_ids` | Reorder existing policies | ◻️ | ✅ |
-| `policy_ids` | Verify the imported policy order | ◻️ | ✅ |
+| `source_zone_id` | Select the source zone | ✅ | ✅ |
+| `destination_zone_id` | Select the destination zone | ✅ | ✅ |
+| `policy_ids` | Set an initial policy order | ✅ | ✅ |
+| `policy_ids` | Reorder existing policies | ✅ | ✅ |
+| `policy_ids` | Verify the imported policy order | ✅ | ✅ |
 
-Ordering acceptance tests require `TERRIFI_ACC_TARGET=hardware` and skip on the Simulated target. ◻️ The zone-based firewall v2 API requires a fully adopted gateway, which the current simulator does not provide. `TestAccFirewallPolicyOrder_import` verifies the imported `policy_ids`, in order, against the configured order. `TestFirewallPolicyOrderImportReadsFullOrder` is a unit test of the same import path against a fake API.
+Configuration acceptance tests run on both targets. `TestAccFirewallPolicyOrder_import` verifies the imported `policy_ids`, in order, against the configured order. `TestFirewallPolicyOrderImportReadsFullOrder` is a unit test of the same import path against a fake API.
 
 Evidence: [firewall_policy_order_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_order_resource_test.go).
 

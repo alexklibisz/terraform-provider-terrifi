@@ -189,7 +189,7 @@ func TestFirewallGroupApplyPlanToState(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Acceptance tests — require TF_ACC=1 and a UniFi controller (Docker or hardware)
+// Acceptance tests — require TF_ACC=1 and a UniFi controller (simulated or hardware)
 // ---------------------------------------------------------------------------
 
 // TestAccFirewallGroup_portGroup tests creating a port group with the full lifecycle.

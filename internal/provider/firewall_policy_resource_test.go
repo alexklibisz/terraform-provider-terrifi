@@ -1703,7 +1703,7 @@ func TestAccFirewallPolicy_basic(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -1744,7 +1744,7 @@ func TestAccFirewallPolicy_allow(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-allow-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -1778,7 +1778,7 @@ func TestAccFirewallPolicy_macAddressSource(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-mac-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -1820,7 +1820,7 @@ func TestAccFirewallPolicy_deviceIDs(t *testing.T) {
 	mac := randomMAC()
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -1865,7 +1865,7 @@ func TestAccFirewallPolicy_updateAction(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -1918,7 +1918,7 @@ func TestAccFirewallPolicy_updateZones(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -1971,7 +1971,7 @@ func TestAccFirewallPolicy_protocol(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-proto-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2026,7 +2026,7 @@ resource "terrifi_firewall_policy" "test" {
 	}
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2129,7 +2129,7 @@ resource "terrifi_firewall_policy" "test" {
 	}
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Create with ONE_TIME_ONLY mode, date, and time range.
@@ -2207,7 +2207,7 @@ resource "terrifi_firewall_policy" "test" {
 	}
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// All 7 days with date range.
@@ -2275,7 +2275,7 @@ func TestAccFirewallPolicy_disabled(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2328,7 +2328,7 @@ func TestAccFirewallPolicy_logging(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-logging-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2361,7 +2361,7 @@ func TestAccFirewallPolicy_import(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-import-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2395,7 +2395,7 @@ func TestAccFirewallPolicy_importSiteID(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-impsid-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2438,7 +2438,7 @@ func TestAccFirewallPolicy_description(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2492,7 +2492,7 @@ func TestAccFirewallPolicy_multiple(t *testing.T) {
 	pol2Name := fmt.Sprintf("tfacc-pol-multi2-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2555,7 +2555,7 @@ resource "terrifi_firewall_policy" "test" {
 `, policyName)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2593,7 +2593,7 @@ resource "terrifi_firewall_policy" "test" {
 `, policyName)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2635,7 +2635,7 @@ resource "terrifi_firewall_policy" "test" {
 `, policyName)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2682,7 +2682,7 @@ resource "terrifi_firewall_policy" "test" {
 `, policyName)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2724,7 +2724,7 @@ resource "terrifi_firewall_policy" "test" {
 `, policyName)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -2750,7 +2750,7 @@ func TestAccFirewallPolicy_matchOppositeUpdate(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Step 1: Create without match_opposite.
@@ -2814,7 +2814,7 @@ func TestAccFirewallPolicy_portGroupID(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Step 1: Create policy with port_group_id on destination.
@@ -2887,7 +2887,7 @@ func TestAccFirewallPolicy_portGroupIDWithMatchOpposite(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Step 1: Create with port_group_id + match_opposite_ports (the issue #84 scenario).
@@ -2963,7 +2963,7 @@ func TestAccFirewallPolicy_portGroupIDUpdate(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Step 1: Create with specific port.
@@ -3069,7 +3069,7 @@ func TestAccFirewallPolicy_portGroupIDOnSource(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -3140,7 +3140,7 @@ func TestAccFirewallPolicy_customConnectionStateType(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-custom-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -3176,7 +3176,7 @@ func TestAccFirewallPolicy_customConnectionStateTypeMultiple(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-custm-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -3214,7 +3214,7 @@ func TestAccFirewallPolicy_icmpv6Protocol(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-icmpv6-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -3249,7 +3249,7 @@ func TestAccFirewallPolicy_icmpProtocol(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-icmp-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -3286,7 +3286,7 @@ func TestAccFirewallPolicy_updateConnectionStateType(t *testing.T) {
 	zonesConfig := testAccFirewallPolicyZonesConfig(zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -3362,14 +3362,13 @@ func TestAccFirewallPolicy_createAllowRespondExternalZone(t *testing.T) {
 		t.Skip("acceptance tests skipped unless env 'TF_ACC' set")
 	}
 	preCheck(t)
-	requireHardware(t)
 
 	externalZoneID := getExternalZoneID(t)
 	srcZoneName := fmt.Sprintf("tfacc-pol-car-src-%s", randomSuffix())
 	policyName := fmt.Sprintf("tfacc-pol-car-ext-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -3430,7 +3429,7 @@ func TestAccFirewallPolicy_createAllowRespondNonExternal(t *testing.T) {
 	policyName := fmt.Sprintf("tfacc-pol-car-%s", randomSuffix())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -3594,7 +3593,7 @@ resource "terrifi_firewall_policy" "test" {
 	invertedDestination := destinationNetwork + "\n    match_opposite_ips = true"
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Network on both ends; the post-apply refresh must not drift.

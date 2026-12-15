@@ -8,11 +8,11 @@ Terrifi uses hardware-in-the-loop (HIL) testing to exercise the provider against
 
 The continuous integration suite has a series of acceptance tests (aka integration tests) which run against two targets:
 
-1. Simulation Target: the [self-hosted UniFi Network Application](https://ui.com/download/releases/network-server), running in an ephemeral Docker container ([linuxserver/unifi-network-application](https://docs.linuxserver.io/images/docker-unifi-network-application/)), using a simulation mode setting with _no_ UniFi hardware attached.
+1. Simulation Target: UniFi OS Server on a disposable GitHub-hosted runner with no adopted hardware.
 2. Hardware-in-the-loop (HIL) Target: the [self-hosted UniFi OS Server](https://help.ui.com/hc/en-us/articles/220066768-Updating-and-Installing-Self-Hosted-UniFi-Network-Servers-Linux), running on an Ubuntu virtual machine, connected to a real UniFi network with real UniFi hardware.
 
 The simulation target exposes some but not all functionality of a real UniFi network.
-For example, firewall zones, firewall policies, and WLANs all require real hardware to test.
+For example, device-port tests need an adopted switch.
 
 The HIL mode is a real UniFi OS Server with real UniFi hardware.
 It makes hardware-dependent APIs available and supplies adopted devices for configuration tests. Coverage depends on the assertions and skip conditions in each test. Initial setup, including factory reset and device adoption, is not covered.

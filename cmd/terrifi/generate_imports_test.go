@@ -68,7 +68,7 @@ func preCheck() {
 func requireHardware(t *testing.T) {
 	t.Helper()
 	target := os.Getenv("TERRIFI_ACC_TARGET")
-	if target == "" || target == "docker" {
+	if target != "hardware" {
 		t.Skip("CLI acceptance tests require hardware (TERRIFI_ACC_TARGET=hardware)")
 	}
 }

@@ -1,9 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: docker-compose
-    directories:
-      - /testing/simulated
-      - /testing/hardware/github-runner
+    directory: /testing/hardware/github-runner
     schedule:
       interval: weekly
 

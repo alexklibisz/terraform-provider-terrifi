@@ -240,7 +240,7 @@ func TestDevicePortsWrite(t *testing.T) {
 // Optional TERRIFI_ACC_PORTS_WAN_MAC and TERRIFI_ACC_PORTS_WAN_PORT select
 // a gateway WAN port for the read-only rejection test.
 //
-// Against the Docker controller they fall back to the first simulated device
+// On the simulated target they fall back to the first simulated device
 // with at least two ports. Every test restores the two ports' entries to what
 // they were before it ran, and checks that no other port changed.
 

@@ -21,7 +21,7 @@ func TestAccResponseCaching_FirewallZone(t *testing.T) {
 	name1 := fmt.Sprintf("tfacc-cache-z-%s", randomSuffix())
 	name2 := fmt.Sprintf("tfacc-cache-z2-%s", randomSuffix())
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -69,7 +69,7 @@ resource "terrifi_firewall_zone" "zone2" {
 `, zone1Name, zone2Name)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -168,7 +168,7 @@ func TestAccResponseCaching_MultipleFirewallZones(t *testing.T) {
 	name2 := fmt.Sprintf("tfacc-cache-mz2-%s", randomSuffix())
 	name3 := fmt.Sprintf("tfacc-cache-mz3-%s", randomSuffix())
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{

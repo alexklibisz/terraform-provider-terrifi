@@ -13,7 +13,7 @@ This project uses [Task](https://taskfile.dev/) (not Make) as the build runner. 
 Run a single test:
 ```sh
 task test:unit -- -run TestDNSRecordModelToAPI
-task test:acc -- -run TestAccDNSRecord_basic
+gh workflow run ci-simulated.yaml -f test_filter=TestAccDNSRecord_basic
 ```
 
 The `-- -run <pattern>` syntax passes `-run` through to `go test` via `{{.CLI_ARGS}}`.
@@ -55,8 +55,7 @@ This ownership model does not remove the need for correct refresh and drift hand
 
 Tests are in the same package (`internal/provider/`), controlled by `TestMain`:
 - **Unit tests** (no `TF_ACC`): Test model-to-API conversions and field mappings. Use `testify/assert` and `testify/require`.
-- **Acceptance tests** (`TF_ACC=1`): Full Terraform lifecycle tests using `helper/resource.Test()`. Prefixed with `TestAcc`. Three modes:
-  - `TERRIFI_ACC_TARGET=docker` (default): Spins up UniFi controller via Docker Compose with testcontainers-go
+- **Acceptance tests** (`TF_ACC=1`): Full Terraform lifecycle tests using `helper/resource.Test()`. Prefixed with `TestAcc`. Set `TERRIFI_ACC_TARGET` explicitly:
   - `TERRIFI_ACC_TARGET=uos`: Uses the Network 11 console installed on the disposable GitHub-hosted runner by `testing/simulated/simulated.py`
   - `TERRIFI_ACC_TARGET=hardware`: Uses real hardware configured via `.envrc.local`
 - **Test helpers** in `provider_test.go`: `preCheck()` validates env vars, `randomSuffix()` generates unique resource names to avoid conflicts from leftover resources.
