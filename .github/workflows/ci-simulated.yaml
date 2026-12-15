@@ -79,7 +79,7 @@ jobs:
           # reading `git diff` through a pipe into `grep -q` can fail with
           # SIGPIPE once grep finds a match and exits.
           changed="$(git diff --name-only HEAD^1 HEAD)"
-          if grep -Fxq 'testing/simulated/simulated.py' <<<"$changed"; then
+          if grep -Eq '^testing/simulated/(simulated\.py|versions\.json)$' <<<"$changed"; then
             echo "installer=true" >> "$GITHUB_OUTPUT"
           fi
           if grep -qE "$pattern" <<<"$changed"; then

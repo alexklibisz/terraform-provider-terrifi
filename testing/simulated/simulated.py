@@ -3,6 +3,7 @@
 Run as root on a fresh GitHub-hosted Ubuntu runner. Verify each download against
 its pinned SHA-256 digest before installation.
 """
+import copy
 import hashlib
 import json
 import os
@@ -16,23 +17,54 @@ import time
 import urllib.parse
 
 
-OS_VERSION = "6.0.24"
-INSTALLER = ("https://fw-download.ubnt.com/data/unifi-os-server/"
-             f"e092-linux-x64-{OS_VERSION}-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64",
-             "521b5ba4c627ad8a67e847a7bc935927db98892c2f93188a8f88f803df1cbcd4")
-BASELINE = "10.6.109-36013-1"  # Network bundled with the pinned OS Server
-# (product, dpkg version, sha256) in dpkg -i order; Network 11.1.61 requires this exact Matter.
-DEBS = (("unifi-matter-controller", "1.0.3", "e13e0ec75340a0bcb56b900c55663382411915c57a89449677a1e1eb11b19186"),
-        ("unifi", "11.1.61-38169-1", "3f83b641128fac9f8ef7516ad2d42cb7d329a5b88ce7cba7689bb0fd733ba1c2"))
+OS_PRODUCT, OS_PLATFORM = "unifi-os-server", "linux-x64"
+DEB_ORDER = ("unifi-matter-controller", "unifi")  # dpkg -i order; Network depends on an exact Matter
 PLATFORM, CHANNEL, FW_API = "uos-deb13-amd64", "release", "https://fw-update.ubnt.com/api/firmware"
 PREREQS = ("podman", "slirp4netns", "uidmap")
 NS_ENV = ("PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive")
 _HOST = re.compile(r"([A-Za-z0-9-]+\.)*(ubnt|ui)\.com")
-_DEB_URL = re.compile(r"https://([A-Za-z0-9-]+\.)*(ubnt|ui)\.com/[A-Za-z0-9._~/+-]+\.deb")
-_FIELD, _VERSION, _SHA256 = re.compile(r"[A-Za-z0-9.-]{1,64}"), re.compile(r"v([0-9][0-9.-]{0,63})"), re.compile(r"[0-9a-f]{64}")
+_OS_URL = re.compile(r"https://([A-Za-z0-9-]+\.)*(ubnt|ui)\.com/[A-Za-z0-9._~/+-]+")
+_DEB_URL = re.compile(_OS_URL.pattern + r"\.deb")
+_PIN = r"[0-9]{1,12}(?:[.-][0-9]{1,12}){0,7}"
+_FIELD, _VERSION, _SHA256 = re.compile(r"[A-Za-z0-9.-]{1,64}"), re.compile(f"v({_PIN})"), re.compile(r"[0-9a-f]{64}")
+_MATTER_DEP = re.compile(rf"{DEB_ORDER[0]} \(= ({_PIN})\)")
 
 class InstallError(RuntimeError):
     """Refused or failed install; the message is safe to print."""
+
+def check_pins(pins):
+    """Raise unless pins has exactly the versions.json shape with safe values."""
+    try:
+        os_pin, debs = pins["os_server"], pins["debs"]
+        good = (set(pins) == {"os_server", "debs"}
+                and set(os_pin) == {"version", "url", "sha256", "baseline_network"}
+                and all(set(d) == {"product", "version", "sha256"} for d in debs)
+                and tuple(d["product"] for d in debs) == DEB_ORDER
+                and isinstance(os_pin["url"], str) and bool(_OS_URL.fullmatch(os_pin["url"])))
+        versions = [os_pin["version"], os_pin["baseline_network"], *(d["version"] for d in debs)]
+        digests = [os_pin["sha256"], *(d["sha256"] for d in debs)]
+        good = good and all(isinstance(v, str) and re.fullmatch(_PIN, v) for v in versions) \
+            and all(isinstance(d, str) and _SHA256.fullmatch(d) for d in digests)
+    except (KeyError, TypeError, AttributeError):
+        good = False
+    if not good:
+        raise InstallError("versions.json is malformed")
+
+def load_pins(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            pins = json.load(f)
+    except ValueError:
+        raise InstallError("versions.json is not JSON") from None
+    check_pins(pins)
+    return pins
+
+VERSIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "versions.json")
+PINS = load_pins(VERSIONS)
+OS_VERSION = PINS["os_server"]["version"]
+INSTALLER = (PINS["os_server"]["url"], PINS["os_server"]["sha256"])
+BASELINE = PINS["os_server"]["baseline_network"]  # Network bundled with the pinned OS Server
+DEBS = tuple((d["product"], d["version"], d["sha256"]) for d in PINS["debs"])  # (product, dpkg version, sha256)
 
 def log(key, value=""):
     v = re.sub(r"[^A-Za-z0-9 .:+~=_()|/,<>;-]", "?", str(value))[:200] or "none"
@@ -71,18 +103,18 @@ def fetch(url, dest, digest, limit, seconds):
     log(f"verified {os.path.basename(dest)}", f"{os.path.getsize(dest)} bytes|{time.monotonic() - t:.0f}s")
 
 
-def pick_href(meta, product, version, digest):
+def pick_href(meta, product, version, digest, platform=PLATFORM, url=_DEB_URL):
     rows = ((meta or {}).get("_embedded") or {}).get("firmware") or []
-    want = (product, PLATFORM, CHANNEL, "v" + version)
+    want = (product, platform, CHANNEL, "v" + version)
     hits = [f for f in rows if isinstance(f, dict)
             and (f.get("product"), f.get("platform"), f.get("channel"), f.get("version")) == want]
     if not hits:
-        raise InstallError(f"{product} v{version} not in official {PLATFORM} {CHANNEL} metadata")
+        raise InstallError(f"{product} v{version} not in official {platform} {CHANNEL} metadata")
     if hits[0].get("sha256_checksum") != digest:
         raise InstallError(f"refusing: {product} metadata sha256 differs from the pin")
     href = ((hits[0].get("_links") or {}).get("data") or {}).get("href")
-    if not isinstance(href, str) or not _DEB_URL.fullmatch(href):
-        raise InstallError(f"refusing: {product} artifact URL is not an https Ubiquiti .deb")
+    if not isinstance(href, str) or not url.fullmatch(href):
+        raise InstallError(f"refusing: {product} artifact URL is not an expected https Ubiquiti URL")
     return href
 
 def firmware_query(product, platform, version=None):
@@ -117,9 +149,11 @@ def latest(meta, product, platform):
         raise InstallError(f"{product} latest metadata has an invalid version or sha256")
     return version.group(1), digest
 
-def check_versions():
+def check_versions(pins=PINS):
     """Markdown table of pinned vs latest release; downloads metadata only."""
-    pins = [("unifi-os-server", "linux-x64", OS_VERSION, INSTALLER[1]), *((p, PLATFORM, v, d) for p, v, d in DEBS)]
+    os_pin = pins["os_server"]
+    pins = [(OS_PRODUCT, OS_PLATFORM, os_pin["version"], os_pin["sha256"]),
+            *((d["product"], PLATFORM, d["version"], d["sha256"]) for d in pins["debs"])]
     lines = ["| Product | Platform | Pinned | Latest | Status |", "| --- | --- | --- | --- | --- |"]
     with tempfile.TemporaryDirectory(prefix="uos-check-") as work:
         for product, platform, version, digest in pins:
@@ -127,6 +161,101 @@ def check_versions():
             status = "differs" if new != version else "current" if sha == digest else "digest drift"
             lines.append(f"| {product} | {platform} | {version} | {new} | {status} |")
     return "\n".join(lines)
+
+def upgrade(product, pin, version, digest=None):
+    """True if version is newer than the pin; refuse downgrades and same-version digest drift."""
+    if version == pin["version"]:
+        if digest not in (None, pin["sha256"]):
+            raise InstallError(f"refusing: {product} {version} sha256 differs from the pin")
+        return False
+    def key(v):
+        return tuple(int(n) for n in re.split(r"[.-]", v))
+    if key(version) <= key(pin["version"]):
+        raise InstallError(f"refusing: {product} {version} is not newer than pinned {pin['version']}")
+    return True
+
+def deb_control(path):
+    """Control fields of a .deb, read with dpkg-deb -f; nothing in the package is executed."""
+    r = run(["dpkg-deb", "-f", path, "Package", "Version", "Depends"], 30)
+    if r.returncode:
+        raise InstallError(f"dpkg-deb -f {os.path.basename(path)} exited {r.returncode}")
+    return r.stdout
+
+def required_matter(control, version):
+    """The exact Matter version a Network package's control text depends on."""
+    fields, name = {}, None
+    for line in control.splitlines():
+        if line[:1].isspace() and name:
+            fields[name] += " " + line.strip()
+            continue
+        name, _, value = line.partition(":")
+        if name in fields:
+            raise InstallError(f"Network control repeats {name}")
+        fields[name] = value.strip()
+    if (fields.get("Package"), fields.get("Version")) != (DEB_ORDER[1], version):
+        raise InstallError(f"downloaded Network package is not {DEB_ORDER[1]} {version}")
+    found = [m.group(1) for c in fields.get("Depends", "").split(",") if (m := _MATTER_DEP.fullmatch(c.strip()))]
+    if len(found) != 1:
+        raise InstallError(f"Network {version} has no single exact {DEB_ORDER[0]} dependency")
+    return found[0]
+
+def write_pins(path, pins):
+    """Validate pins, then atomically replace path, keeping its permissions."""
+    check_pins(pins)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".versions-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(pins, indent=2) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, os.stat(path).st_mode & 0o777)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+def update_versions(path=VERSIONS):
+    """Upgrade the pins in path to the latest verified releases; return a concise summary.
+
+    Network and OS Server follow their latest release; Matter follows the exact version
+    the new Network package depends on. Every changed artifact is downloaded and checked
+    against its metadata sha256, and the file is replaced only after all checks pass.
+    Nothing is installed or executed.
+    """
+    pins = load_pins(path)
+    new = copy.deepcopy(pins)
+    os_pin, (matter, network) = new["os_server"], new["debs"]
+    changes = []
+    with tempfile.TemporaryDirectory(prefix="uos-update-") as work:
+        def take(pin, product, platform, version=None):
+            """(url, path) of a verified newer release, or None when the pin is current."""
+            meta = metadata(os.path.join(work, f"{product}.json"), product, platform, version)
+            found, digest = latest(meta, product, platform)
+            if version and found != version:
+                raise InstallError(f"{product} v{version} not in official {platform} {CHANNEL} metadata")
+            if not upgrade(product, pin, found, digest):
+                return None
+            is_os = platform == OS_PLATFORM
+            url = pick_href(meta, product, found, digest, platform, _OS_URL if is_os else _DEB_URL)
+            dest = os.path.join(work, product)
+            fetch(url, dest, digest, *((2 << 30, 90) if is_os else (700 << 20, 35)))
+            changes.append(f"{product} {pin['version']} -> {found}")
+            pin.update(version=found, sha256=digest)
+            return url, dest
+
+        if os_new := take(os_pin, OS_PRODUCT, OS_PLATFORM):
+            os_pin["url"] = os_new[0]
+            changes[-1] += (f" (baseline_network {os_pin['baseline_network']} kept;"
+                            " install refuses a different bundled Network, so review it then)")
+        if net := take(network, DEB_ORDER[1], PLATFORM):
+            need = required_matter(deb_control(net[1]), network["version"])
+            if upgrade(DEB_ORDER[0], matter, need):
+                take(matter, DEB_ORDER[0], PLATFORM, need)
+                changes[-1] += f" (required by {DEB_ORDER[1]} {network['version']})"
+    if not changes:
+        return "versions.json unchanged: pins match the latest releases"
+    write_pins(path, new)
+    return "\n".join(["versions.json updated:", *changes])
 
 def installed(status_text):
     """Package -> Version for fully installed stanzas of a dpkg status file."""
@@ -178,9 +307,9 @@ def server_version(body):
     v = meta.get("server_version") if isinstance(meta, dict) else None
     return v if isinstance(v, str) else None
 
-def network_ready(version):
-    want = re.escape(DEBS[1][1].split("-")[0])
-    return isinstance(version, str) and re.match(rf"{want}(?![0-9.])", version) is not None
+def network_ready(running, pinned):
+    want = re.escape(pinned.split("-")[0])
+    return isinstance(running, str) and re.match(rf"{want}(?![0-9.])", running) is not None
 
 def wait(seconds, probe, interval=2):
     end = time.monotonic() + seconds
@@ -195,7 +324,7 @@ def metrics(t0):
     log("metrics disk free GiB", f"{shutil.disk_usage('/').free / 2**30:.1f}")
 
 def install():
-    """Install UniFi OS Server and Network 11.1.61; return the namespace init's host pid."""
+    """Install the pinned UniFi OS Server and Network; return the namespace init's host pid."""
     guard(os.environ)
     if os.geteuid() != 0:
         raise InstallError("refusing: must run as root (sudo python3 -I)")
@@ -269,7 +398,7 @@ def install():
         def runtime():  # meta.up is absent on 11.x; server_version is the runtime signal.
             out = run(["nsenter", f"--target={pid}", "--net", "--", "curl", "-s", "--max-time", "2",
                        "http://127.0.0.1:8081/status"], 4).stdout
-            return "ActiveState=active" in svc().split() and network_ready(server_version(out))
+            return "ActiveState=active" in svc().split() and network_ready(server_version(out), DEBS[1][1])
 
         t = time.monotonic()
         ready = wait(90, runtime)
@@ -361,8 +490,11 @@ def main(argv):
     if argv == ["--check-versions"]:
         print(check_versions())
         return
+    if argv == ["--update-versions"]:
+        print(update_versions())
+        return
     if argv:
-        raise SystemExit("usage: simulated.py [--check-versions]")
+        raise SystemExit("usage: simulated.py [--check-versions | --update-versions]")
     guard(os.environ)
     output = os.environ.pop("GITHUB_OUTPUT")
     values = setup(install())

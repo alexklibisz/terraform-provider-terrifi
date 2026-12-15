@@ -12,11 +12,12 @@ import simulated
 
 HOSTED = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
 DEB = "https://fw-download.ubnt.com/data/unifi/abc/unifi_11.1.61_amd64.deb"
+NETWORK = ("unifi", "11.1.61-38169-1", "3" * 64)
 
 
 def firmware(**over):
     f = {"product": "unifi", "platform": "uos-deb13-amd64", "channel": "release",
-         "version": "v11.1.61-38169-1", "sha256_checksum": simulated.DEBS[1][2],
+         "version": "v11.1.61-38169-1", "sha256_checksum": NETWORK[2],
          "_links": {"data": {"href": DEB}}}
     f.update(over)
     return {"_embedded": {"firmware": [f]}}
@@ -59,7 +60,7 @@ class LogTest(unittest.TestCase):
 
 class UrlTest(unittest.TestCase):
     def test_ubiquiti_https_only(self):
-        self.assertTrue(simulated.ubnt_https(simulated.INSTALLER[0]))
+        self.assertTrue(simulated.ubnt_https("https://fw-download.ubnt.com/data/unifi-os-server/x-64"))
         self.assertTrue(simulated.ubnt_https("https://dl.ui.com/x.deb"))
         for bad in ("http://dl.ui.com/x", "https://evil.com/x", "https://ui.com.evil.com/x",
                     "https://user@dl.ui.com/x", "https://dl.ui.com:8443/x", "file:///etc/passwd"):
@@ -76,7 +77,7 @@ class UrlTest(unittest.TestCase):
 
 class PickHrefTest(unittest.TestCase):
     def pick(self, meta):
-        return simulated.pick_href(meta, *simulated.DEBS[1])
+        return simulated.pick_href(meta, *NETWORK)
 
     def test_exact_match(self):
         self.assertEqual(self.pick(firmware()), DEB)
@@ -155,10 +156,10 @@ class NsTest(unittest.TestCase):
         self.assertIsNone(sv(""))
         self.assertIsNone(sv("<html>"))
         self.assertIsNone(sv('{"meta":[]}'))
-        self.assertTrue(simulated.network_ready("11.1.61"))
-        self.assertTrue(simulated.network_ready("11.1.61-38169"))
+        self.assertTrue(simulated.network_ready("11.1.61", NETWORK[1]))
+        self.assertTrue(simulated.network_ready("11.1.61-38169", NETWORK[1]))
         for v in (None, "11.1.610", "11.1.6", "10.6.109"):
-            self.assertFalse(simulated.network_ready(v), v)
+            self.assertFalse(simulated.network_ready(v, NETWORK[1]), v)
 
 
 def serve(rows):
@@ -179,8 +180,12 @@ def row(product, platform, version, digest):
             "sha256_checksum": digest, "_links": {"data": {"href": DEB}}}
 
 
-PINNED = {"unifi-os-server": row("unifi-os-server", "linux-x64", simulated.OS_VERSION, simulated.INSTALLER[1]),
-          **{p: row(p, simulated.PLATFORM, v, d) for p, v, d in simulated.DEBS}}
+PINS = {"os_server": {"version": "6.0.24", "url": "https://fw-download.ubnt.com/data/unifi-os-server/x-64",
+                      "sha256": "1" * 64, "baseline_network": "10.6.109-36013-1"},
+        "debs": [{"product": "unifi-matter-controller", "version": "1.0.3", "sha256": "2" * 64},
+                 dict(zip(("product", "version", "sha256"), NETWORK))]}
+PINNED = {"unifi-os-server": row("unifi-os-server", "linux-x64", "6.0.24", "1" * 64),
+          **{d["product"]: row(d["product"], simulated.PLATFORM, d["version"], d["sha256"]) for d in PINS["debs"]}}
 
 
 class QueryTest(unittest.TestCase):
@@ -201,16 +206,16 @@ class QueryTest(unittest.TestCase):
         download, calls = serve(PINNED)
         with tempfile.TemporaryDirectory() as d, mock.patch.object(simulated, "download", download), \
                 mock.patch.object(simulated, "fetch") as fetch:
-            simulated.fetch_deb(*simulated.DEBS[1], os.path.join(d, "unifi.deb"))
-        self.assertIn("eq~~version~~v" + simulated.DEBS[1][1], calls[0]["filter"])
-        self.assertEqual(fetch.call_args.args[:3], (DEB, os.path.join(d, "unifi.deb"), simulated.DEBS[1][2]))
+            simulated.fetch_deb(*NETWORK, os.path.join(d, "unifi.deb"))
+        self.assertIn("eq~~version~~v" + NETWORK[1], calls[0]["filter"])
+        self.assertEqual(fetch.call_args.args[:3], (DEB, os.path.join(d, "unifi.deb"), NETWORK[2]))
 
 
 class CheckVersionsTest(unittest.TestCase):
     def check(self, rows):
         download, calls = serve(rows)
         with mock.patch.object(simulated, "download", download):
-            return simulated.check_versions(), calls
+            return simulated.check_versions(PINS), calls
 
     def test_current(self):
         table, calls = self.check(PINNED)
@@ -218,14 +223,14 @@ class CheckVersionsTest(unittest.TestCase):
         self.assertTrue(all(q["limit"] == ["1"] and q["sort"] == ["-version"] for q in calls))
         lines = table.splitlines()
         self.assertEqual(lines[0], "| Product | Platform | Pinned | Latest | Status |")
-        self.assertIn(f"| unifi-os-server | linux-x64 | {simulated.OS_VERSION} | {simulated.OS_VERSION} | current |", lines)
+        self.assertIn("| unifi-os-server | linux-x64 | 6.0.24 | 6.0.24 | current |", lines)
         self.assertEqual(len(lines), 5)
 
     def test_newer_and_drift(self):
         rows = {**PINNED, "unifi": row("unifi", simulated.PLATFORM, "11.2.1-1-1", "a" * 64),
                 "unifi-matter-controller": {**PINNED["unifi-matter-controller"], "sha256_checksum": "b" * 64}}
         table, _ = self.check(rows)
-        self.assertIn(f"| unifi | {simulated.PLATFORM} | {simulated.DEBS[1][1]} | 11.2.1-1-1 | differs |", table)
+        self.assertIn(f"| unifi | {simulated.PLATFORM} | {NETWORK[1]} | 11.2.1-1-1 | differs |", table)
         self.assertIn("| 1.0.3 | 1.0.3 | digest drift |", table)
 
     def test_rejects_unsafe_metadata(self):
