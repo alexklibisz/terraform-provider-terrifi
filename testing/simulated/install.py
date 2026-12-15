@@ -10,15 +10,17 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.parse
 
 
+OS_VERSION = "6.0.24"
 INSTALLER = ("https://fw-download.ubnt.com/data/unifi-os-server/"
-             "e092-linux-x64-6.0.24-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64",
+             f"e092-linux-x64-{OS_VERSION}-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64",
              "521b5ba4c627ad8a67e847a7bc935927db98892c2f93188a8f88f803df1cbcd4")
-BASELINE = "10.6.109-36013-1"  # Network bundled with UniFi OS Server 6.0.24
+BASELINE = "10.6.109-36013-1"  # Network bundled with the pinned OS Server
 # (product, dpkg version, sha256) in dpkg -i order; Network 11.1.61 requires this exact Matter.
 DEBS = (("unifi-matter-controller", "1.0.3", "e13e0ec75340a0bcb56b900c55663382411915c57a89449677a1e1eb11b19186"),
         ("unifi", "11.1.61-38169-1", "3f83b641128fac9f8ef7516ad2d42cb7d329a5b88ce7cba7689bb0fd733ba1c2"))
@@ -27,6 +29,7 @@ PREREQS = ("podman", "slirp4netns", "uidmap")
 NS_ENV = ("PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive")
 _HOST = re.compile(r"([A-Za-z0-9-]+\.)*(ubnt|ui)\.com")
 _DEB_URL = re.compile(r"https://([A-Za-z0-9-]+\.)*(ubnt|ui)\.com/[A-Za-z0-9._~/+-]+\.deb")
+_FIELD, _VERSION, _SHA256 = re.compile(r"[A-Za-z0-9.-]{1,64}"), re.compile(r"v([0-9][0-9.-]{0,63})"), re.compile(r"[0-9a-f]{64}")
 
 class InstallError(RuntimeError):
     """Refused or failed install; the message is safe to print."""
@@ -82,12 +85,48 @@ def pick_href(meta, product, version, digest):
         raise InstallError(f"refusing: {product} artifact URL is not an https Ubiquiti .deb")
     return href
 
+def firmware_query(product, platform, version=None):
+    """Exact-version query when version is given, otherwise the latest release."""
+    filters = [("filter", f"eq~~product~~{product}"), ("filter", f"eq~~platform~~{platform}"),
+               ("filter", f"eq~~channel~~{CHANNEL}")]
+    if version:
+        return urllib.parse.urlencode([*filters, ("filter", f"eq~~version~~v{version}")])
+    return urllib.parse.urlencode([("limit", 1), ("sort", "-version"), *filters])
+
+def metadata(dest, product, platform, version=None):
+    download(f"{FW_API}?{firmware_query(product, platform, version)}", dest, 1 << 20, 15)
+    try:
+        return json.loads(_read(dest))
+    except ValueError:
+        raise InstallError(f"{product} metadata is not JSON") from None
+
 def fetch_deb(product, version, digest, dest):
-    q = urllib.parse.urlencode([("limit", 5), ("sort", "-version"), ("filter", f"eq~~product~~{product}"),
-                                ("filter", f"eq~~platform~~{PLATFORM}"), ("filter", f"eq~~channel~~{CHANNEL}")])
-    download(f"{FW_API}?{q}", dest + ".json", 1 << 20, 15)
-    body = _read(dest + ".json")
-    fetch(pick_href(json.loads(body), product, version, digest), dest, digest, 700 << 20, 35)
+    meta = metadata(dest + ".json", product, PLATFORM, version)
+    fetch(pick_href(meta, product, version, digest), dest, digest, 700 << 20, 35)
+
+def latest(meta, product, platform):
+    """(version, sha256) of the first metadata row, validated before it is printed."""
+    rows = ((meta or {}).get("_embedded") or {}).get("firmware")
+    f = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+    fields = [f.get(k) for k in ("product", "platform", "channel", "version", "sha256_checksum")]
+    if not all(isinstance(v, str) for v in fields) or fields[:3] != [product, platform, CHANNEL] \
+            or not all(_FIELD.fullmatch(v) for v in fields[:3]):
+        raise InstallError(f"{product} {platform} latest metadata missing or mismatched")
+    version, digest = _VERSION.fullmatch(fields[3]), fields[4]
+    if not version or not _SHA256.fullmatch(digest):
+        raise InstallError(f"{product} latest metadata has an invalid version or sha256")
+    return version.group(1), digest
+
+def check_versions():
+    """Markdown table of pinned vs latest release; downloads metadata only."""
+    pins = [("unifi-os-server", "linux-x64", OS_VERSION, INSTALLER[1]), *((p, PLATFORM, v, d) for p, v, d in DEBS)]
+    lines = ["| Product | Platform | Pinned | Latest | Status |", "| --- | --- | --- | --- | --- |"]
+    with tempfile.TemporaryDirectory(prefix="uos-check-") as work:
+        for product, platform, version, digest in pins:
+            new, sha = latest(metadata(os.path.join(work, f"{product}.json"), product, platform), product, platform)
+            status = "differs" if new != version else "current" if sha == digest else "digest drift"
+            lines.append(f"| {product} | {platform} | {version} | {new} | {status} |")
+    return "\n".join(lines)
 
 def installed(status_text):
     """Package -> Version for fully installed stanzas of a dpkg status file."""
@@ -318,9 +357,17 @@ def setup(pid):
     wait_api("authenticated default site", "/proxy/network/api/self/sites", ready, key=key)
     return env
 
-if __name__ == "__main__":
+def main(argv):
+    if argv == ["--check-versions"]:
+        print(check_versions())
+        return
+    if argv:
+        raise SystemExit("usage: install.py [--check-versions]")
     guard(os.environ)
     output = os.environ.pop("GITHUB_OUTPUT")
     values = setup(install())
     with open(output, "a", encoding="utf-8") as stream:
         stream.write(values)
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

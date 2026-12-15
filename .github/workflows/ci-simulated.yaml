@@ -48,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       relevant: ${{ steps.non-pr.outputs.relevant || steps.diff.outputs.relevant }}
+      installer: ${{ steps.diff.outputs.installer }}
     steps:
       # Push, schedule, and manual runs either already matched the trigger's
       # own filters or were requested explicitly, so they always count.
@@ -78,6 +79,9 @@ jobs:
           # reading `git diff` through a pipe into `grep -q` can fail with
           # SIGPIPE once grep finds a match and exits.
           changed="$(git diff --name-only HEAD^1 HEAD)"
+          if grep -Fxq 'testing/simulated/install.py' <<<"$changed"; then
+            echo "installer=true" >> "$GITHUB_OUTPUT"
+          fi
           if grep -qE "$pattern" <<<"$changed"; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
@@ -100,6 +104,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Report available UniFi releases
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.installer == 'true'
+        timeout-minutes: 1
+        continue-on-error: true
+        run: python3 -I testing/simulated/install.py --check-versions | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
       - name: Set up Go
         timeout-minutes: 1
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

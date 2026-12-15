@@ -106,7 +106,14 @@ The installer creates a local owner, generates a job-only API key, and checks th
 The runner and its controller are discarded together. No HIL credentials or UI account are needed.
 
 Use the workflow's `test_filter` input for a targeted run (for example `^TestAccNetwork_vlanOnly$`).
-To update versions, change the installer URL, package versions and SHA-256 pins together, verify the bundled baseline, then run the workflow on the branch. A changed digest fails installation; there is no fallback to Network 10.
+Nightly runs, manual runs and PRs that change the installer show pinned and available stable versions in the GitHub Actions summary. This report is advisory. To check locally without installing anything or using sudo:
+
+```sh
+python3 testing/simulated/install.py --check-versions
+```
+
+Propose updates in a PR against `testing/simulated/install.py`. Verify the official artifacts and SHA-256 digests, and use the Matter version required by the Network package, not necessarily the newest Matter release. For an OS Server update, check the installer URL and bundled Network baseline too. Run the full simulated suite before merging. Installation uses only the committed pins and fails on a digest mismatch.
+
 Test the installer logic locally with `python3 -B -m unittest discover -s testing/simulated`. Do not run the installer on a development machine.
 
 Local acceptance tests still use the standalone Network 10 Docker controller:

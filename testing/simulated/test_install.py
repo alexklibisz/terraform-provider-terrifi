@@ -1,8 +1,10 @@
 import hashlib
 import io
+import json
 import os
 import tempfile
 import unittest
+import urllib.parse
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -157,6 +159,110 @@ class NsTest(unittest.TestCase):
         self.assertTrue(install.network_ready("11.1.61-38169"))
         for v in (None, "11.1.610", "11.1.6", "10.6.109"):
             self.assertFalse(install.network_ready(v), v)
+
+
+def serve(rows):
+    """download() stand-in that writes metadata chosen by the query's product filter."""
+    calls = []
+
+    def download(url, dest, limit, seconds):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        calls.append(q)
+        product = next(f.split("~~")[2] for f in q["filter"] if f.startswith("eq~~product~~"))
+        with open(dest, "w") as f:
+            json.dump({"_embedded": {"firmware": [rows[product]]}}, f)
+    return download, calls
+
+
+def row(product, platform, version, digest):
+    return {"product": product, "platform": platform, "channel": "release", "version": "v" + version,
+            "sha256_checksum": digest, "_links": {"data": {"href": DEB}}}
+
+
+PINNED = {"unifi-os-server": row("unifi-os-server", "linux-x64", install.OS_VERSION, install.INSTALLER[1]),
+          **{p: row(p, install.PLATFORM, v, d) for p, v, d in install.DEBS}}
+
+
+class QueryTest(unittest.TestCase):
+    def test_exact_version(self):
+        q = urllib.parse.parse_qs(install.firmware_query("unifi", install.PLATFORM, "11.1.61-38169-1"))
+        self.assertNotIn("limit", q)
+        self.assertNotIn("sort", q)
+        self.assertEqual(q["filter"], ["eq~~product~~unifi", f"eq~~platform~~{install.PLATFORM}",
+                                       "eq~~channel~~release", "eq~~version~~v11.1.61-38169-1"])
+
+    def test_latest(self):
+        q = urllib.parse.parse_qs(install.firmware_query("unifi-os-server", "linux-x64"))
+        self.assertEqual((q["limit"], q["sort"]), (["1"], ["-version"]))
+        self.assertEqual(q["filter"], ["eq~~product~~unifi-os-server", "eq~~platform~~linux-x64",
+                                       "eq~~channel~~release"])
+
+    def test_fetch_deb_queries_exact_version(self):
+        download, calls = serve(PINNED)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(install, "download", download), \
+                mock.patch.object(install, "fetch") as fetch:
+            install.fetch_deb(*install.DEBS[1], os.path.join(d, "unifi.deb"))
+        self.assertIn("eq~~version~~v" + install.DEBS[1][1], calls[0]["filter"])
+        self.assertEqual(fetch.call_args.args[:3], (DEB, os.path.join(d, "unifi.deb"), install.DEBS[1][2]))
+
+
+class CheckVersionsTest(unittest.TestCase):
+    def check(self, rows):
+        download, calls = serve(rows)
+        with mock.patch.object(install, "download", download):
+            return install.check_versions(), calls
+
+    def test_current(self):
+        table, calls = self.check(PINNED)
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(all(q["limit"] == ["1"] and q["sort"] == ["-version"] for q in calls))
+        lines = table.splitlines()
+        self.assertEqual(lines[0], "| Product | Platform | Pinned | Latest | Status |")
+        self.assertIn(f"| unifi-os-server | linux-x64 | {install.OS_VERSION} | {install.OS_VERSION} | current |", lines)
+        self.assertEqual(len(lines), 5)
+
+    def test_newer_and_drift(self):
+        rows = {**PINNED, "unifi": row("unifi", install.PLATFORM, "11.2.1-1-1", "a" * 64),
+                "unifi-matter-controller": {**PINNED["unifi-matter-controller"], "sha256_checksum": "b" * 64}}
+        table, _ = self.check(rows)
+        self.assertIn(f"| unifi | {install.PLATFORM} | {install.DEBS[1][1]} | 11.2.1-1-1 | differs |", table)
+        self.assertIn("| 1.0.3 | 1.0.3 | digest drift |", table)
+
+    def test_rejects_unsafe_metadata(self):
+        base = PINNED["unifi"]
+        for over in ({"version": "v11.1.61|x"}, {"version": "11.1.61"}, {"version": "v11.1.61-<b>"},
+                     {"sha256_checksum": "A" * 64}, {"sha256_checksum": "a" * 63}, {"sha256_checksum": None},
+                     {"product": "unifi|x"}, {"platform": "linux-x64"}, {"channel": "beta"}):
+            with self.assertRaises(install.InstallError, msg=over):
+                self.check({**PINNED, "unifi": {**base, **over}})
+        with self.assertRaises(install.InstallError):
+            self.check({**PINNED, "unifi": None})
+
+
+class MainTest(unittest.TestCase):
+    def test_check_versions_skips_guard_and_install(self):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {}, clear=True), redirect_stdout(out), \
+                mock.patch.object(install, "check_versions", return_value="| table |"), \
+                mock.patch.object(install, "install") as inst, mock.patch.object(install, "setup") as setup:
+            install.main(["--check-versions"])
+        self.assertEqual(out.getvalue(), "| table |\n")
+        inst.assert_not_called()
+        setup.assert_not_called()
+
+    def test_rejects_unknown_args(self):
+        for argv in (["--check"], ["--check-versions", "x"], ["x"]):
+            with mock.patch.object(install, "check_versions") as check, \
+                    mock.patch.object(install, "install") as inst, self.assertRaises(SystemExit):
+                install.main(argv)
+            check.assert_not_called()
+            inst.assert_not_called()
+
+    def test_default_path_guarded(self):
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(install, "install") as inst:
+            with self.assertRaises(install.InstallError):
+                install.main([])
+            inst.assert_not_called()
 
 
 if __name__ == "__main__":
