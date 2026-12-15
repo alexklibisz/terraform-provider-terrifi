@@ -1,71 +1,14 @@
 name: Update simulated UniFi versions
 
-on:
-  schedule:
-    - cron: '17 5 * * *'
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/update-unifi.yaml'
-      - 'testing/simulated/simulated.py'
-      - 'testing/simulated/live_versions.py'
-
-permissions: {}
-
-concurrency:
-  group: update-simulated-unifi-${{ github.ref }}
-  cancel-in-progress: false
-
+on: workflow_dispatch
+permissions:
+  contents: read
 jobs:
-  discover:
-    if: github.event_name == 'pull_request' || (github.repository == 'alexklibisz/terraform-provider-terrifi' && github.ref == 'refs/heads/main')
+  previous:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    outputs:
-      pins: ${{ steps.upgrade.outputs.pins }}
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Exercise baseline discovery and upgrade without publishing
-        if: github.event_name == 'pull_request'
-        working-directory: testing/simulated
-        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT python3 -B -m unittest live_versions
-      - name: Discover and test stable releases
-        id: upgrade
-        if: github.event_name != 'pull_request'
-        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_OUTPUT python3 -I testing/simulated/simulated.py --update-versions
-
-  # Never run downloaded installers on the runner with repository write access.
-  update:
-    needs: discover
-    if: github.event_name != 'pull_request' && github.repository == 'alexklibisz/terraform-provider-terrifi' && github.ref == 'refs/heads/main' && needs.discover.outputs.pins != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Validate and apply the tested manifest
-        env:
-          VERIFIED_PINS: ${{ needs.discover.outputs.pins }}
-        run: python3 -I testing/simulated/simulated.py --apply-versions
-      - name: Open or refresh the version PR
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
-        with:
-          token: ${{ github.token }}
-          base: main
-          branch: automation/simulated-unifi
-          add-paths: testing/simulated/versions.json
-          author: 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
-          commit-message: Update simulated UniFi versions
-          title: Update simulated UniFi versions
-          body: |
-            Updates the pinned components for simulated acceptance tests. Review the
-            versions and checksums, then select **Approve workflows to run** to start CI.
-            The bundled Network baseline was measured before the verified upgrade.
+      - run: python3 -B testing/simulated/previous_pin.py
