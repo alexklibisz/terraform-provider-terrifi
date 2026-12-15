@@ -177,7 +177,7 @@ done
 pid="${P[ns_pid]:-}"
 if [[ ${TRY_UPGRADE:-false} == true ]]; then
   [[ $rc == 0 && $pid =~ ^[0-9]+$ && ${P[ns_unifi]:-} == 10.6.109-36013-1 ]] || end "FAIL: unexpected baseline" 1
-  exec timeout 155 bash spikes/001-unifi-os/upgrade.sh "$pid"
+  exec timeout 175 bash spikes/001-unifi-os/upgrade.sh "$pid"
 fi
 if [[ -n "$pid" ]]; then
   # Read-only: the package cache is built in memory, nothing is fetched.

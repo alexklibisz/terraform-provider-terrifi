@@ -12,7 +12,7 @@
 # platform, channel, and version, the URL is an https Ubiquiti .deb, and the
 # digest equals the pin observed in run 49589439045. Install is plain dpkg -i
 # (no apt, no forced dependencies). Prints parsed, sanitized [upgrade] fields
-# only: no logs, HTTP bodies, or credentials. Bounded to about 140 seconds.
+# only: no logs, HTTP bodies, or credentials. Bounded to about 160 seconds.
 set -Eeuo pipefail
 
 TARGET="11.1.61-38169-1" # dpkg version; the API lists it as v$TARGET
@@ -20,7 +20,7 @@ EXPECT_START="10.6.109-36013-1"
 CHANNEL="release"
 declare -A PIN=([uos-deb13-amd64]=3f83b641128fac9f8ef7516ad2d42cb7d329a5b88ce7cba7689bb0fd733ba1c2)
 FW_API="https://fw-update.ubnt.com/api/firmware"
-BUDGET=135 POLL=55 DPKG_TIMEOUT=45 # seconds
+BUDGET=155 POLL=55 DPKG_TIMEOUT=90 # seconds
 CDEB="/tmp/unifi_${TARGET}_amd64.deb" # path inside the container
 
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
@@ -130,6 +130,12 @@ ns timeout 20 /bin/sh -c 'umask 077; rm -f "$1" && cat >"$1"' ns-cp "$CDEB" <"$D
 matter=/tmp/terrifi-matter.deb
 stage unifi-matter-controller 1.0.3 e13e0ec75340a0bcb56b900c55663382411915c57a89449677a1e1eb11b19186 "$matter"
 stage unifi "$TARGET" "${PIN[$platform]}" "$CDEB"
+# Run 49591125430 raced the initial Java startup and stalled in stop-sigterm.
+t=$SECONDS
+while [[ $(svc) == *ActiveState=activating* ]] && ((SECONDS - t < 40)); do sleep 2; done
+kv "pre-stop service" "$(svc)"
+ns timeout 35 systemctl stop unifi >/dev/null 2>&1 || end "FAIL: clean stop timed out: $(svc)" 1
+kv "clean stop incl startup" "$((SECONDS - t)) seconds"
 t=$SECONDS rc=0
 # confdef/confold only answer conffile prompts; dependency checks stay enforced.
 ns timeout -k 5 "$DPKG_TIMEOUT" dpkg --force-confdef --force-confold -i "$matter" "$CDEB" </dev/null >"$WORK/dpkg.out" 2>&1 || rc=$?
