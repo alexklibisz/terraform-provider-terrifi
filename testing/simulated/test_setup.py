@@ -1,6 +1,6 @@
 import unittest
 
-from install import ready, environment
+from simulated import ready, environment
 
 
 class SetupTests(unittest.TestCase):

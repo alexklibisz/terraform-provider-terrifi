@@ -362,7 +362,7 @@ def main(argv):
         print(check_versions())
         return
     if argv:
-        raise SystemExit("usage: install.py [--check-versions]")
+        raise SystemExit("usage: simulated.py [--check-versions]")
     guard(os.environ)
     output = os.environ.pop("GITHUB_OUTPUT")
     values = setup(install())

@@ -101,7 +101,7 @@ task test:unit -- -run TestCheckV1Meta
 ```
 
 **CI - Simulated** runs the provider acceptance suite on a fresh GitHub-hosted Ubuntu 24.04 VM.
-`testing/simulated/install.py` verifies and installs UniFi OS Server 6.0.24, then upgrades the bundled Network 10 application to 11.1.61 with Matter Controller 1.0.3 inside the vendor's Podman container.
+`testing/simulated/simulated.py` verifies and installs UniFi OS Server 6.0.24, then upgrades the bundled Network 10 application to 11.1.61 with Matter Controller 1.0.3 inside the vendor's Podman container.
 The installer creates a local owner, generates a job-only API key, and checks the default site through the same proxy used by the provider before `task test:acc:uos` runs.
 The runner and its controller are discarded together. No HIL credentials or UI account are needed.
 
@@ -109,10 +109,10 @@ Use the workflow's `test_filter` input for a targeted run (for example `^TestAcc
 Nightly runs, manual runs and PRs that change the installer show pinned and available stable versions in the GitHub Actions summary. This report is advisory. To check locally without installing anything or using sudo:
 
 ```sh
-python3 testing/simulated/install.py --check-versions
+python3 testing/simulated/simulated.py --check-versions
 ```
 
-Propose updates in a PR against `testing/simulated/install.py`. Verify the official artifacts and SHA-256 digests, and use the Matter version required by the Network package, not necessarily the newest Matter release. For an OS Server update, check the installer URL and bundled Network baseline too. Run the full simulated suite before merging. Installation uses only the committed pins and fails on a digest mismatch.
+Propose updates in a PR against `testing/simulated/simulated.py`. Verify the official artifacts and SHA-256 digests, and use the Matter version required by the Network package, not necessarily the newest Matter release. For an OS Server update, check the installer URL and bundled Network baseline too. Run the full simulated suite before merging. Installation uses only the committed pins and fails on a digest mismatch.
 
 Test the installer logic locally with `python3 -B -m unittest discover -s testing/simulated`. Do not run the installer on a development machine.
 
