@@ -26,6 +26,7 @@ jobs:
         with:
           persist-credentials: false
       - run: timeout 45 bash spikes/001-unifi-os/updates.sh
+      - run: timeout 25 bash spikes/001-unifi-os/matter.sh
   spike:
     name: UniFi OS Server boot probe
     runs-on: ubuntu-24.04
