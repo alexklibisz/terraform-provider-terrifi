@@ -15,7 +15,6 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
-import urllib.request
 
 # Official URL from Ubiquiti's download API; digest pinned from runs 49573029167 and 49573175557.
 INSTALLER = ("https://fw-download.ubnt.com/data/unifi-os-server/"
@@ -49,36 +48,28 @@ def ubnt_https(url):
     except (ValueError, TypeError, AttributeError):
         return False
 
-class _Redirects(urllib.request.HTTPRedirectHandler):
-    max_redirections = 3
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not ubnt_https(newurl):
-            raise InstallError("refusing: redirect off Ubiquiti https hosts")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-def _open(url):
+def download(url, dest, limit, seconds):
     if not ubnt_https(url):
         raise InstallError("refusing: not an https Ubiquiti URL")
-    return urllib.request.build_opener(_Redirects).open(url, timeout=15)
+    # The vendor returned 403 to urllib on hosted Ubuntu. Never follow a
+    # redirect or execute a response until the pinned digest matches.
+    result = subprocess.run([
+        "curl", "-q", "-fsS", "--proto", "=https", "--connect-timeout", "10",
+        "--max-time", str(seconds), "--max-filesize", str(limit),
+        "-o", dest, "-w", "%{http_code}", url,
+    ], capture_output=True, text=True, timeout=seconds + 5)
+    if result.returncode or result.stdout != "200":
+        raise InstallError(f"{os.path.basename(dest)} download HTTP {result.stdout}, curl {result.returncode}")
 
-def copy_verified(src, out, digest, limit, deadline):
-    h, n = hashlib.sha256(), 0
-    while chunk := src.read(1 << 20):
-        n += len(chunk)
-        if n > limit or time.monotonic() > deadline:
-            raise InstallError("download exceeded its size or time budget")
-        h.update(chunk)
-        out.write(chunk)
-    if h.hexdigest() != digest:
-        raise InstallError("downloaded sha256 differs from the pin")
-    return n
 
 def fetch(url, dest, digest, limit, seconds):
     t = time.monotonic()
-    with _open(url) as r, open(dest, "xb") as out:
-        n = copy_verified(r, out, digest, limit, t + seconds)
-    log(f"verified {os.path.basename(dest)}", f"{n} bytes|{time.monotonic() - t:.0f}s")
+    download(url, dest, limit, seconds)
+    with open(dest, "rb") as src:
+        if hashlib.file_digest(src, "sha256").hexdigest() != digest:
+            raise InstallError("downloaded sha256 differs from the pin")
+    log(f"verified {os.path.basename(dest)}", f"{os.path.getsize(dest)} bytes|{time.monotonic() - t:.0f}s")
+
 
 def pick_href(meta, product, version, digest):
     rows = ((meta or {}).get("_embedded") or {}).get("firmware") or []
@@ -97,8 +88,8 @@ def pick_href(meta, product, version, digest):
 def fetch_deb(product, version, digest, dest):
     q = urllib.parse.urlencode([("limit", 5), ("sort", "-version"), ("filter", f"eq~~product~~{product}"),
                                 ("filter", f"eq~~platform~~{PLATFORM}"), ("filter", f"eq~~channel~~{CHANNEL}")])
-    with _open(f"{FW_API}?{q}") as r:
-        body = r.read(1 << 20)  # a truncated body fails json.loads
+    download(f"{FW_API}?{q}", dest + ".json", 1 << 20, 15)
+    body = _read(dest + ".json")
     fetch(pick_href(json.loads(body), product, version, digest), dest, digest, 700 << 20, 35)
 
 def installed(status_text):

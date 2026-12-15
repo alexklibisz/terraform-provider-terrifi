@@ -2,7 +2,6 @@ import hashlib
 import io
 import os
 import tempfile
-import time
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -64,9 +63,13 @@ class UrlTest(unittest.TestCase):
                     "https://user@dl.ui.com/x", "https://dl.ui.com:8443/x", "file:///etc/passwd"):
             self.assertFalse(install.ubnt_https(bad), bad)
 
-    def test_redirect_off_host_refused(self):
+    @mock.patch("install.subprocess.run")
+    def test_redirect_refused(self, run):
+        run.return_value.stdout = "302"
+        run.return_value.returncode = 0
         with self.assertRaises(install.InstallError):
-            install._Redirects().redirect_request(None, None, 302, "", {}, "https://evil.com/x.deb")
+            install.download(DEB, "unused", 1024, 5)
+        self.assertNotIn("-L", run.call_args.args[0])
 
 
 class PickHrefTest(unittest.TestCase):
@@ -88,22 +91,16 @@ class PickHrefTest(unittest.TestCase):
                 self.pick(meta)
 
 
-class CopyVerifiedTest(unittest.TestCase):
-    data = b"x" * 3_000_000
-
-    def copy(self, digest, limit=10**8, deadline=None):
-        out = io.BytesIO()
-        n = install.copy_verified(io.BytesIO(self.data), out, digest, limit, deadline or time.monotonic() + 60)
-        return n, out.getvalue()
-
-    def test_ok(self):
-        self.assertEqual(self.copy(hashlib.sha256(self.data).hexdigest()), (len(self.data), self.data))
-
-    def test_digest_size_and_time(self):
-        good = hashlib.sha256(self.data).hexdigest()
-        for kw in ({"digest": "0" * 64}, {"digest": good, "limit": 1000}, {"digest": good, "deadline": 1}):
-            with self.assertRaises(install.InstallError, msg=kw):
-                self.copy(**kw)
+class FetchTest(unittest.TestCase):
+    @mock.patch("install.download")
+    def test_verify_download(self, download):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"package")
+            f.flush()
+            install.fetch(DEB, f.name, hashlib.sha256(b"package").hexdigest(), 1000, 10)
+            download.assert_called_once_with(DEB, f.name, 1000, 10)
+            with self.assertRaises(install.InstallError):
+                install.fetch(DEB, f.name, "0" * 64, 1000, 10)
 
 
 STATUS = "Package: unifi-core\nStatus: install ok installed\nVersion: 6.0.132\n\nPackage: unifi\nStatus: install ok installed\nVersion: 10.6.109-36013-1\n"
