@@ -19,7 +19,18 @@ Do not run the script locally: it uses sudo and installs UniFi OS Server.
    - **On disk**: distinct `unifi` and `unifi-core` versions in Podman overlay image layers, rootful and for the `uosserver` user.
    - **Runtime**: the HTTP code, `up`, and `server_version` from Network's `/status` on `:8443` inside the namespace, and from `:11443/proxy/network/status` on the host.
 
+## Running a single experiment
+
+Push to `spike/unifi-os-hosted-runner` with one marker in the tip commit message:
+
+- `[probe-uos]`: install and inspect, five-minute job cap.
+- `[probe-updates]`: read public metadata only, 45-second script cap. No installer.
+
+Neither job runs without a marker. Keep the draft PR against `spike/unifi-os-base`, not `main`, to avoid triggering the acceptance suites.
+
 ## Results
+
+[Run 49588798035](https://github.com/alexklibisz/terraform-provider-terrifi/actions/runs/49588798035) finished in 77 seconds. The latest listed Linux x64 installer (6.0.24) bundled `unifi` 10.6.109-36013-1 and `unifi-core` 6.0.132. Both the image and live namespace agreed. Neither HTTP check established Network readiness. The cached candidate matched the installed package, which does not rule out a separate update from the control plane.
 
 - **PASS** when the running namespace reports a `unifi` package version.
   Otherwise, PASS also when the on-disk layers contain exactly one `unifi` version, and the result says so.
