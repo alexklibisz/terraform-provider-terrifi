@@ -211,8 +211,36 @@ func (r *networkResource) Create(
 
 	site := r.client.SiteOrDefault(plan.Site)
 	network := r.modelToAPI(ctx, &plan)
+	wantGuest := plan.Purpose.ValueString() == "guest"
 
-	created, err := r.client.CreateNetwork(ctx, site, network)
+	var created *unifi.Network
+	var err error
+	var hotspot unifi.FirewallZone
+	if wantGuest {
+		// The controller derives a network's stored purpose from its firewall
+		// zone and silently stores purpose=guest as corporate unless the
+		// network is placed in the built-in Hotspot zone.
+		zones, listErr := r.client.ListFirewallZone(ctx, site)
+		if listErr != nil {
+			resp.Diagnostics.AddError(
+				"Error Creating Guest Network",
+				fmt.Sprintf("Could not list firewall zones to find the Hotspot zone; no network was created: %s", listErr),
+			)
+			return
+		}
+		var zoneErr error
+		hotspot, zoneErr = selectHotspotZone(zones)
+		if zoneErr != nil {
+			resp.Diagnostics.AddError(
+				"Error Creating Guest Network",
+				fmt.Sprintf("Guest networks require the built-in Hotspot firewall zone (zone-based firewall) on site %q; no network was created: %s", site, zoneErr),
+			)
+			return
+		}
+		created, err = r.client.CreateNetworkInZone(ctx, site, network, hotspot.ID)
+	} else {
+		created, err = r.client.CreateNetwork(ctx, site, network)
+	}
 	if err != nil {
 		resp.Diagnostics.AddError("Error Creating Network", err.Error())
 		return
@@ -222,7 +250,63 @@ func (r *networkResource) Create(
 	r.client.recentNetworks.record(site, created.ID)
 
 	r.apiToModel(ctx, created, &plan, site)
+	if wantGuest && created.Purpose != "guest" {
+		// State records the purpose the controller actually stored, so
+		// Terraform tracks (and taints) the created network instead of
+		// orphaning it, and never records it as a guest network.
+		resp.Diagnostics.AddError(
+			"Error Creating Guest Network",
+			fmt.Sprintf(
+				"The controller created network %s with purpose %q instead of \"guest\" despite placing it in the Hotspot firewall zone %q (%s). "+
+					"Guest networks require the built-in Hotspot zone of the zone-based firewall; the network will be replaced on the next apply.",
+				created.ID, created.Purpose, hotspot.Name, hotspot.ID,
+			),
+		)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// selectHotspotZone picks the built-in Hotspot firewall zone, which a network
+// must belong to for the controller to store it as a guest network. The
+// zone_key identifies built-in zones regardless of their display name, so a
+// zone_key match wins over a name match; a user-created zone can share the
+// Hotspot name but not its default_zone flag, which breaks ties.
+func selectHotspotZone(zones []unifi.FirewallZone) (unifi.FirewallZone, error) {
+	var candidates []unifi.FirewallZone
+	for _, z := range zones {
+		if z.ZoneKey == "hotspot" {
+			candidates = append(candidates, z)
+		}
+	}
+	if len(candidates) == 0 {
+		for _, z := range zones {
+			if strings.EqualFold(z.Name, "Hotspot") {
+				candidates = append(candidates, z)
+			}
+		}
+	}
+
+	switch len(candidates) {
+	case 0:
+		return unifi.FirewallZone{}, fmt.Errorf("no firewall zone with zone_key \"hotspot\" or name \"Hotspot\" exists")
+	case 1:
+		return candidates[0], nil
+	}
+
+	var defaults []unifi.FirewallZone
+	for _, z := range candidates {
+		if z.DefaultZone {
+			defaults = append(defaults, z)
+		}
+	}
+	if len(defaults) == 1 {
+		return defaults[0], nil
+	}
+	ids := make([]string, len(candidates))
+	for i, z := range candidates {
+		ids[i] = z.ID
+	}
+	return unifi.FirewallZone{}, fmt.Errorf("%d firewall zones match Hotspot and %d of them are default zones: %s", len(candidates), len(defaults), strings.Join(ids, ", "))
 }
 
 func (r *networkResource) Read(
@@ -410,6 +494,11 @@ func (r *networkResource) applyPlanToState(plan, state *networkResourceModel) {
 // attributes are left out, so the stored value is kept. A known dhcp_dns list
 // sets all four slots, with "" for the unused ones so dropped servers are
 // cleared.
+//
+// firewall_zone_id is deliberately absent: the managed fields are merged onto
+// the raw stored network, so a guest network keeps the Hotspot zone it was
+// created in, and purpose changes force replacement, so an update never needs
+// to move a network between zones.
 func (r *networkResource) managedFields(ctx context.Context, m *networkResourceModel) map[string]any {
 	set := func(v attr.Value) bool { return !v.IsNull() && !v.IsUnknown() }
 	f := map[string]any{"purpose": m.Purpose.ValueString()}

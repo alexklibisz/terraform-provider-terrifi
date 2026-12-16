@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
@@ -1130,6 +1132,204 @@ func TestNetworkGuest(t *testing.T) {
 		assert.Equal(t, []string{"1.1.1.1", "9.9.9.9"}, listStrings(t, m.DHCPDns))
 		assert.True(t, m.InternetAccessEnabled.ValueBool())
 	})
+}
+
+// TestNetworkSelectHotspotZone picks the built-in Hotspot zone that guest
+// networks must be created in.
+func TestNetworkSelectHotspotZone(t *testing.T) {
+	internal := unifi.FirewallZone{ID: "z-internal", Name: "Internal", ZoneKey: "internal", DefaultZone: true}
+	for _, tc := range []struct {
+		name    string
+		zones   []unifi.FirewallZone
+		wantID  string
+		wantErr string
+	}{
+		{
+			name:   "zone_key match",
+			zones:  []unifi.FirewallZone{internal, {ID: "z-hotspot", Name: "Guests", ZoneKey: "hotspot", DefaultZone: true}},
+			wantID: "z-hotspot",
+		},
+		{
+			name: "zone_key wins over name",
+			zones: []unifi.FirewallZone{
+				{ID: "z-custom", Name: "Hotspot"},
+				{ID: "z-hotspot", Name: "Guest Hotspot", ZoneKey: "hotspot", DefaultZone: true},
+			},
+			wantID: "z-hotspot",
+		},
+		{
+			name:   "case-insensitive name fallback",
+			zones:  []unifi.FirewallZone{internal, {ID: "z-hotspot", Name: "HOTSPOT"}},
+			wantID: "z-hotspot",
+		},
+		{
+			name: "default zone breaks a zone_key tie",
+			zones: []unifi.FirewallZone{
+				{ID: "z-copy", Name: "Hotspot", ZoneKey: "hotspot"},
+				{ID: "z-hotspot", Name: "Hotspot", ZoneKey: "hotspot", DefaultZone: true},
+			},
+			wantID: "z-hotspot",
+		},
+		{
+			name: "default zone breaks a name tie",
+			zones: []unifi.FirewallZone{
+				{ID: "z-hotspot", Name: "Hotspot", DefaultZone: true},
+				{ID: "z-custom", Name: "hotspot"},
+			},
+			wantID: "z-hotspot",
+		},
+		{
+			name: "ambiguous without a single default zone",
+			zones: []unifi.FirewallZone{
+				{ID: "z-a", Name: "Hotspot"},
+				{ID: "z-b", Name: "Hotspot"},
+			},
+			wantErr: "2 firewall zones match Hotspot",
+		},
+		{
+			name:    "not found",
+			zones:   []unifi.FirewallZone{internal, {ID: "z-external", Name: "External", ZoneKey: "external", DefaultZone: true}},
+			wantErr: "no firewall zone",
+		},
+		{
+			name:    "no zones",
+			zones:   nil,
+			wantErr: "no firewall zone",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := selectHotspotZone(tc.zones)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantID, got.ID)
+		})
+	}
+}
+
+// TestNetworkCreateGuest runs Create for a guest network against a fake
+// controller that, like zone-based-firewall controllers, stores the purpose
+// implied by the network's firewall zone.
+func TestNetworkCreateGuest(t *testing.T) {
+	hotspot := unifi.FirewallZone{ID: "z-hotspot", Name: "Hotspot", ZoneKey: "hotspot", DefaultZone: true}
+	internal := unifi.FirewallZone{ID: "z-internal", Name: "Internal", ZoneKey: "internal", DefaultZone: true}
+
+	for _, tc := range []struct {
+		name         string
+		zones        []unifi.FirewallZone
+		storeAs      func(zoneID string) string
+		wantPost     bool
+		wantErr      string
+		wantPurpose  string
+		wantNoResult bool
+	}{
+		{
+			name:  "created in the Hotspot zone",
+			zones: []unifi.FirewallZone{internal, hotspot},
+			storeAs: func(zoneID string) string {
+				if zoneID == hotspot.ID {
+					return "guest"
+				}
+				return "corporate"
+			},
+			wantPost:    true,
+			wantPurpose: "guest",
+		},
+		{
+			name:        "controller still stores corporate",
+			zones:       []unifi.FirewallZone{internal, hotspot},
+			storeAs:     func(string) string { return "corporate" },
+			wantPost:    true,
+			wantErr:     `purpose "corporate" instead of "guest"`,
+			wantPurpose: "corporate",
+		},
+		{
+			name:         "no Hotspot zone",
+			zones:        []unifi.FirewallZone{internal},
+			wantErr:      "Hotspot firewall zone",
+			wantNoResult: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var posted map[string]any
+			var stored string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				switch {
+				case req.Method == http.MethodGet && req.URL.Path == "/proxy/network/v2/api/site/default/firewall/zone":
+					require.NoError(t, json.NewEncoder(w).Encode(tc.zones))
+				case req.Method == http.MethodPost && req.URL.Path == "/proxy/network/api/s/default/rest/networkconf":
+					require.NoError(t, json.NewDecoder(req.Body).Decode(&posted))
+					zoneID, _ := posted["firewall_zone_id"].(string)
+					posted["_id"] = "net-guest"
+					posted["purpose"] = tc.storeAs(zoneID)
+					b, err := json.Marshal(posted)
+					require.NoError(t, err)
+					stored = string(b)
+					fmt.Fprintf(w, `{"meta":{"rc":"ok"},"data":[%s]}`, stored)
+				case req.Method == http.MethodGet && req.URL.Path == "/proxy/network/api/s/default/rest/networkconf/net-guest":
+					fmt.Fprintf(w, `{"meta":{"rc":"ok"},"data":[%s]}`, stored)
+				default:
+					t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+					http.NotFound(w, req)
+				}
+			}))
+			defer srv.Close()
+
+			r := &networkResource{client: newTestClient(t, srv.URL, false)}
+			var schemaResp fwresource.SchemaResponse
+			r.Schema(t.Context(), fwresource.SchemaRequest{}, &schemaResp)
+			plan := networkResourceModel{
+				ID:                    types.StringUnknown(),
+				Site:                  types.StringValue("default"),
+				Name:                  types.StringValue("Guests"),
+				Purpose:               types.StringValue("guest"),
+				VLANId:                types.Int64Value(70),
+				Subnet:                types.StringValue("192.168.70.1/24"),
+				NetworkGroup:          types.StringNull(),
+				DHCPEnabled:           types.BoolValue(true),
+				DHCPStart:             types.StringNull(),
+				DHCPStop:              types.StringNull(),
+				DHCPLease:             types.Int64Null(),
+				DHCPDns:               types.ListNull(types.StringType),
+				InternetAccessEnabled: types.BoolNull(),
+			}
+			raw := tfsdk.State{Schema: schemaResp.Schema}
+			require.False(t, raw.Set(t.Context(), &plan).HasError())
+			resp := fwresource.CreateResponse{State: tfsdk.State{Schema: schemaResp.Schema}}
+			r.Create(t.Context(), fwresource.CreateRequest{Plan: tfsdk.Plan{Schema: schemaResp.Schema, Raw: raw.Raw}}, &resp)
+
+			if tc.wantPost {
+				require.NotNil(t, posted, "network was not created")
+				assert.Equal(t, hotspot.ID, posted["firewall_zone_id"])
+				assert.Equal(t, "Guests", posted["name"])
+				assert.Equal(t, "192.168.70.1/24", posted["ip_subnet"])
+			} else {
+				assert.Nil(t, posted, "no network may be created without the Hotspot zone")
+			}
+
+			if tc.wantErr == "" {
+				require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+			} else {
+				require.True(t, resp.Diagnostics.HasError())
+				var details []string
+				for _, d := range resp.Diagnostics.Errors() {
+					details = append(details, d.Detail())
+				}
+				assert.Contains(t, strings.Join(details, "\n"), tc.wantErr)
+			}
+
+			if tc.wantNoResult {
+				assert.True(t, resp.State.Raw.IsNull(), "nothing may be written to state")
+				return
+			}
+			var saved networkResourceModel
+			require.False(t, resp.State.Get(t.Context(), &saved).HasError())
+			assert.Equal(t, "net-guest", saved.ID.ValueString())
+			assert.Equal(t, tc.wantPurpose, saved.Purpose.ValueString())
+		})
+	}
 }
 
 func listStrings(t *testing.T, l types.List) []string {

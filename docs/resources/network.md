@@ -34,6 +34,8 @@ resource "terrifi_network" "iot" {
 
 Guest networks accept the same subnet and DHCP settings as corporate networks.
 
+Guest networks require the zone-based firewall. The controller decides whether a network is a guest network from its firewall zone, so the provider creates guest networks in the site's built-in Hotspot zone. If the site has no Hotspot zone, the apply fails and no network is created. If the controller stores a purpose other than `guest`, the apply fails, the stored purpose is recorded in state, and the network is replaced on the next apply.
+
 ```terraform
 resource "terrifi_network" "guest" {
   name         = "Guest"
