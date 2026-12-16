@@ -86,6 +86,7 @@ That is deliberate for `bss_transition`, `uapsd` and `fast_roaming`, whose contr
 ```terraform
 resource "terrifi_wlan" "iot" {
   name       = "IoT"
+  passphrase = var.wifi_passphrase
   network_id = terrifi_network.iot.id
   security   = "wpapsk"
 
@@ -115,7 +116,7 @@ resource "terrifi_wlan" "iot" {
 - `wpa3_transition` (Boolean) — Whether to enable WPA3 transition mode (WPA2/WPA3 mixed). Defaults to `false`.
 - `application` (String) — The application type. Must be `standard`, `hotspot`, or `iot`. `hotspot` enables guest behavior (captive portal); `iot` enables IoT-optimized behavior. Defaults to `standard`.
 - `optimize_iot_connectivity` (Boolean) — Enable IoT-specific radio optimizations that improve connection reliability for IoT devices. Only meaningful when `application = "iot"`. Defaults to `false`. See [IoT band selection](#iot-band-selection).
-- `l2_isolation` (Boolean) — Whether to isolate clients on this WLAN from other networks. Omitted, the controller's value is used on create and kept on update. See [Advanced settings](#advanced-settings).
+- `l2_isolation` (Boolean) — Whether to block communication at layer 2 between wireless clients on this WLAN (client isolation). Omitted, the controller's value is used on create and kept on update. See [Advanced settings](#advanced-settings).
 - `multicast_enhance` (Boolean) — Whether to enable multicast enhancement (IGMPv3 snooping, which sends multicast as unicast to clients). Omitted, the controller's value is used on create and kept on update.
 - `proxy_arp` (Boolean) — Whether the access point answers ARP requests on behalf of its clients. Omitted, the controller's value is used on create and kept on update.
 - `bss_transition` (Boolean) — Whether to advertise BSS transition management, which helps clients roam between access points. Omitted, the controller's value is used on create and kept on update.

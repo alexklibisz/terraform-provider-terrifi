@@ -193,8 +193,8 @@ func (r *wlanResource) Schema(
 			},
 
 			"l2_isolation": schema.BoolAttribute{
-				MarkdownDescription: "Whether to isolate clients on this WLAN from other networks (L2 isolation). " +
-					"Omitted, the controller's value is used on create and kept on update.",
+				MarkdownDescription: "Whether to block communication at layer 2 between wireless clients on this WLAN " +
+					"(client isolation). Omitted, the controller's value is used on create and kept on update.",
 				Optional:      true,
 				Computed:      true,
 				PlanModifiers: []planmodifier.Bool{keepControllerBool{}},
