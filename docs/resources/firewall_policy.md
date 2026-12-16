@@ -198,6 +198,8 @@ resource "terrifi_firewall_policy" "holiday_block" {
 
 At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set. When none is set, the endpoint matches any target.
 
+`device_ids` is supported only in `source`. To match a client in `destination`, use `ips` with its IP address or `network_ids` to match its network.
+
 ### Schedule
 
 - `mode` (String, Required) — Schedule mode. Valid values: `ALWAYS`, `EVERY_DAY`, `EVERY_WEEK`, `ONE_TIME_ONLY`, `CUSTOM`.
@@ -244,6 +246,7 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 | `source.ips` | Match an IPv4 subnet | ✅ | ✅ |
 | `source.mac_addresses` | Match a client MAC address | ✅ | ✅ |
 | `source.device_ids` | Match a managed client | ✅ | ✅ |
+| `destination.device_ids` | [Reject at plan time](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_destination_test.go) | ✅ | ✅ |
 | `source.network_ids` | Match source networks | ✅ | ✅ |
 | `destination.network_ids` | Match destination networks | ✅ | ✅ |
 | `destination.port` | Match a specific port | ✅ | ✅ |
