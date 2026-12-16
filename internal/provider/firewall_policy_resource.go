@@ -256,18 +256,24 @@ func (r *firewallPolicyResource) Schema(
 			},
 
 			"match_ipsec": schema.BoolAttribute{
-				MarkdownDescription: "Whether to match IPsec traffic.",
+				MarkdownDescription: "Whether to match IPsec traffic. Default: `false`.",
 				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
 			},
 
 			"logging": schema.BoolAttribute{
-				MarkdownDescription: "Whether to enable syslog logging for matched traffic.",
+				MarkdownDescription: "Whether to enable syslog logging for matched traffic. Default: `false`.",
 				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
 			},
 
 			"create_allow_respond": schema.BoolAttribute{
-				MarkdownDescription: "Whether to automatically create a corresponding allow-respond rule. Not supported when the destination zone is the external zone — UniFi handles WAN return traffic at the stateful firewall level automatically.",
+				MarkdownDescription: "Whether to automatically create a corresponding allow-respond rule. Not supported when the destination zone is the external zone — UniFi handles WAN return traffic at the stateful firewall level automatically. Default: `false`.",
 				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
 			},
 
 			"index": schema.Int64Attribute{
@@ -833,9 +839,9 @@ func (r *firewallPolicyResource) apiToModel(full *unifi.FirewallPolicyFull, m *f
 		m.ConnectionStates = types.SetNull(types.StringType)
 	}
 
-	m.MatchIPSec = boolValueOrNull(policy.MatchIPSec)
-	m.Logging = boolValueOrNull(policy.Logging)
-	m.CreateAllowRespond = boolValueOrNull(policy.CreateAllowRespond)
+	m.MatchIPSec = types.BoolValue(policy.MatchIPSec)
+	m.Logging = types.BoolValue(policy.Logging)
+	m.CreateAllowRespond = types.BoolValue(policy.CreateAllowRespond)
 
 	if policy.Index != nil {
 		m.Index = types.Int64Value(*policy.Index)
