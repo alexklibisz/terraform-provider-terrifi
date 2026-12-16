@@ -193,11 +193,15 @@ resource "terrifi_firewall_policy" "holiday_block" {
 - `protocol` (String) — Protocol to match. Valid values: `all`, `tcp`, `udp`, `tcp_udp`, `icmp`, `icmpv6`. Default: `all`.
 - `connection_state_type` (String) — Connection state type. Valid values: `ALL`, `RESPOND_ONLY`, `CUSTOM`. When set to `CUSTOM`, specify individual states via `connection_states`. Default: `ALL`.
 - `connection_states` (Set of String) — Connection states to match (e.g. `NEW`, `ESTABLISHED`, `RELATED`, `INVALID`).
-- `match_ipsec` (Boolean) — Whether to match IPsec traffic.
-- `logging` (Boolean) — Whether to enable syslog logging for matched traffic.
-- `create_allow_respond` (Boolean) — Whether to create a corresponding allow-respond rule. Not supported when the destination zone is the external zone — UniFi handles WAN return traffic at the stateful firewall level automatically. Setting this to `true` with an external zone destination will produce an error at plan time.
+- `match_ipsec` (Boolean) — Whether to match IPsec traffic. Default: `false`.
+- `logging` (Boolean) — Whether to enable syslog logging for matched traffic. Default: `false`.
+- `create_allow_respond` (Boolean) — Whether to create a corresponding allow-respond rule. Not supported when the destination zone is the external zone — UniFi handles WAN return traffic at the stateful firewall level automatically. Setting this to `true` with an external zone destination will produce an error at plan time. Default: `false`.
 - `schedule` (Block) — Schedule configuration. See [Schedule](#schedule) below.
 - `site` (String) — The site. Defaults to the provider site. Changing this forces a new resource.
+
+Omitting `match_ipsec`, `logging`, or `create_allow_respond` is the same as setting it to `false`, and state always records `true` or `false`.
+If an older provider recorded a disabled setting as `null`, the next refresh changes it to `false` in state without changing the controller.
+Check any expressions that test these attributes for `null`.
 
 ### Read-Only
 
@@ -261,8 +265,14 @@ Use `ips` to [match a destination client by fixed IP](#match-a-destination-clien
 | `connection_states` | Match `INVALID` | ✅ | ✅ |
 | `connection_states` | Match a set of connection states | ✅ | ✅ |
 | `match_ipsec` | Set to `true` | ❌ | ❌ |
+| `match_ipsec` | Set to `false` | ✅ | ✅ |
+| `match_ipsec` | Omit to use `false` | ✅ | ✅ |
 | `logging` | Set to `true` | ✅ | ✅ |
+| `logging` | Set to `false` | ✅ | ✅ |
+| `logging` | Remove to restore `false` | ✅ | ✅ |
 | `create_allow_respond` | Enable for a non-external destination | ✅ | ✅ |
+| `create_allow_respond` | Set to `false` | ✅ | ✅ |
+| `create_allow_respond` | Remove to restore `false` | ✅ | ✅ |
 | `source.zone_id` | Assign a source zone | ✅ | ✅ |
 | `destination.zone_id` | Assign a destination zone | ✅ | ✅ |
 | `source.ips` | Match an IPv4 subnet | ✅ | ✅ |
@@ -293,7 +303,7 @@ Use `ips` to [match a destination client by fixed IP](#match-a-destination-clien
 
 Configuration acceptance tests run on both targets. Rows marked ❌ on both targets have no dedicated acceptance test for that usage.
 
-Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go), [firewall_policy_destination_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_destination_test.go).
+Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go), [firewall_policy_bool_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_bool_test.go), and [firewall_policy_destination_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_destination_test.go).
 
 ## Import
 
@@ -302,6 +312,8 @@ Firewall policies can be imported using the policy ID:
 ```shell
 terraform import terrifi_firewall_policy.example <id>
 ```
+
+If `match_ipsec`, `logging`, or `create_allow_respond` is enabled on the imported policy, set it to `true` in your configuration to keep it enabled.
 
 To import from a non-default site, use the `site:id` format:
 
