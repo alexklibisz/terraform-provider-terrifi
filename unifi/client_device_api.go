@@ -3,6 +3,7 @@ package unifi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -70,6 +71,9 @@ func (c *APIClient) UpdateClientDevice(ctx context.Context, site string, d *Clie
 	err := c.doV1Request(ctx, http.MethodPut,
 		fmt.Sprintf("%s%s/api/s/%s/rest/user/%s", c.BaseURL, c.APIPath, site, d.ID),
 		payload, &respBody)
+	if isClientDeviceIDInvalid(err) {
+		return nil, &NotFoundError{}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +87,24 @@ func (c *APIClient) UpdateClientDevice(ctx context.Context, site string, d *Clie
 	// (when the PUT payload is identical to the current state). Fall back to
 	// GET to retrieve the current record instead of treating this as an error.
 	return c.GetClientDevice(ctx, site, d.ID)
+}
+
+// isClientDeviceIDInvalid reports whether a client device update was rejected
+// because the record ID no longer exists. The controller answers a PUT to a
+// stale rest/user/{id} with HTTP 400 and meta.msg "api.err.IdInvalid" instead
+// of 404, for example after it recreated the record for the same MAC.
+func isClientDeviceIDInvalid(err error) bool {
+	var httpErr *HTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	var body struct {
+		Meta v1Meta `json:"meta"`
+	}
+	if json.Unmarshal([]byte(httpErr.Response), &body) != nil {
+		return false
+	}
+	return body.Meta.Msg == "api.err.IdInvalid"
 }
 
 func (c *APIClient) GetClientDevice(ctx context.Context, site string, id string) (*Client, error) {
