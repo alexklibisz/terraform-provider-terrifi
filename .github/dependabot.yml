@@ -4,12 +4,18 @@ updates:
     directory: /testing/hardware/github-runner
     schedule:
       interval: weekly
+      day: thursday
+      time: "09:00"
+      timezone: America/Los_Angeles
 
   # Go and OpenTofu in the HIL runner image. Redeploy the runner after merging.
   - package-ecosystem: docker
     directory: /testing/hardware/github-runner
     schedule:
       interval: weekly
+      day: thursday
+      time: "09:00"
+      timezone: America/Los_Angeles
 
   - package-ecosystem: gomod
     directories:
@@ -17,6 +23,9 @@ updates:
       - /unifi
     schedule:
       interval: weekly
+      day: thursday
+      time: "09:00"
+      timezone: America/Los_Angeles
 
   # The provider release pinned by the HIL baseline in
   # testing/hardware/terraform/providers.tf, with its .terraform.lock.hcl. This is
@@ -27,6 +36,9 @@ updates:
     directory: /testing/hardware/terraform
     schedule:
       interval: weekly
+      day: thursday
+      time: "09:00"
+      timezone: America/Los_Angeles
 
   # Actions are pinned by commit SHA with a version comment, which Dependabot
   # updates together.
