@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
@@ -488,6 +489,136 @@ resource "terrifi_wlan" "test" {
 					resource.TestCheckResourceAttrSet("terrifi_wlan.test", "id"),
 					resource.TestCheckResourceAttrPair("terrifi_wlan.test", "network_id", "terrifi_network.wlan_test", "id"),
 				),
+			},
+		},
+	})
+}
+
+// advancedSettings lists the settings that have no provider default, in the
+// order they are asserted.
+var advancedSettings = []string{
+	"l2_isolation",
+	"multicast_enhance",
+	"proxy_arp",
+	"bss_transition",
+	"uapsd",
+	"fast_roaming",
+}
+
+// advancedSettingsHCL renders every advanced setting at one value, or nothing
+// when value is empty.
+func advancedSettingsHCL(value string) string {
+	if value == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, name := range advancedSettings {
+		fmt.Fprintf(&b, "  %-17s = %s\n", name, value)
+	}
+	return b.String()
+}
+
+// TestAccWLAN_advancedSettings sets every advanced setting, flips it, and then
+// drops it from the configuration, which must keep the controller's value
+// rather than revert to a provider default.
+func TestAccWLAN_advancedSettings(t *testing.T) {
+	suffix := randomSuffix()
+	vlan := randomVLAN()
+	netName := fmt.Sprintf("tfacc-wlan-net-%s", suffix)
+	wlanName := fmt.Sprintf("tfacc-wlan-%s", suffix)
+
+	config := func(value string) string {
+		return wlanTestNetwork(netName, vlan) + fmt.Sprintf(`
+resource "terrifi_wlan" "test" {
+  name       = %q
+  passphrase = "testpassword123"
+  network_id = terrifi_network.wlan_test.id
+%s}
+`, wlanName, advancedSettingsHCL(value))
+	}
+
+	checkAll := func(value string) resource.TestCheckFunc {
+		return func(s *terraform.State) error {
+			for _, name := range advancedSettings {
+				fn := resource.TestCheckResourceAttr("terrifi_wlan.test", name, value)
+				if err := fn(s); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { preCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config("true"),
+				Check:  checkAll("true"),
+			},
+			{
+				Config: config("false"),
+				Check:  checkAll("false"),
+			},
+			{
+				// Dropped from config: the plan comes from state, so the
+				// controller keeps false and nothing is applied.
+				Config: config(""),
+				Check:  checkAll("false"),
+			},
+			{
+				ResourceName:      "terrifi_wlan.test",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
+// TestAccWLAN_advancedSettingsOmitted creates a WLAN without any advanced
+// setting and expects the controller's values in state, so an omitted setting
+// is not a diff and not a rewrite.
+func TestAccWLAN_advancedSettingsOmitted(t *testing.T) {
+	suffix := randomSuffix()
+	vlan := randomVLAN()
+	netName := fmt.Sprintf("tfacc-wlan-net-%s", suffix)
+	wlanName := fmt.Sprintf("tfacc-wlan-%s", suffix)
+
+	cfg := wlanTestNetwork(netName, vlan) + fmt.Sprintf(`
+resource "terrifi_wlan" "test" {
+  name       = %q
+  passphrase = "testpassword123"
+  network_id = terrifi_network.wlan_test.id
+}
+`, wlanName)
+
+	checkAllSet := func(s *terraform.State) error {
+		for _, name := range advancedSettings {
+			fn := resource.TestCheckResourceAttrSet("terrifi_wlan.test", name)
+			if err := fn(s); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { preCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: cfg,
+				Check:  checkAllSet,
+			},
+			{
+				Config: cfg,
+				Check:  checkAllSet,
+			},
+			{
+				ResourceName:      "terrifi_wlan.test",
+				ImportState:       true,
+				ImportStateVerify: true,
 			},
 		},
 	})

@@ -799,11 +799,15 @@ func TestWLANBlocks(t *testing.T) {
 			WPA3Transition: true,
 		},
 		{
-			ID:        "wlan2",
-			Name:      "Guest",
-			NetworkID: "net2",
-			WLANBand:  "both",
-			Security:  "open",
+			ID:                      "wlan2",
+			Name:                    "Guest",
+			NetworkID:               "net2",
+			WLANBand:                "both",
+			Security:                "open",
+			L2Isolation:             unifi.BoolPtr(true),
+			MulticastEnhanceEnabled: unifi.BoolPtr(false),
+			ProxyArp:                unifi.BoolPtr(true),
+			UapsdEnabled:            unifi.BoolPtr(true),
 		},
 	}
 
@@ -837,6 +841,17 @@ func TestWLANBlocks(t *testing.T) {
 	// wifi_band "both" is default, should not appear
 	_, hasBand := attrs2["wifi_band"]
 	assert.False(t, hasBand)
+	// Advanced settings are emitted only when they are enabled, so an imported
+	// WLAN keeps the controller's value for the ones that are false or absent.
+	assert.Equal(t, "true", attrs2["l2_isolation"])
+	assert.Equal(t, "true", attrs2["proxy_arp"])
+	assert.Equal(t, "true", attrs2["uapsd"])
+	for _, absent := range []string{"multicast_enhance", "bss_transition", "fast_roaming"} {
+		_, has := attrs2[absent]
+		assert.False(t, has, "%s must not be emitted when it is not enabled", absent)
+	}
+	_, hasIsolation := attrs["l2_isolation"]
+	assert.False(t, hasIsolation, "a nil setting must not be emitted")
 }
 
 // ---------------------------------------------------------------------------

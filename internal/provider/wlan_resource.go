@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -46,6 +47,15 @@ type wlanResourceModel struct {
 	WPA3Transition          types.Bool   `tfsdk:"wpa3_transition"`
 	Application             types.String `tfsdk:"application"`
 	OptimizeIoTConnectivity types.Bool   `tfsdk:"optimize_iot_connectivity"`
+
+	// Advanced settings, named after their wlanconf keys. They have no provider
+	// default, so an omitted value leaves the controller's setting alone.
+	L2Isolation      types.Bool `tfsdk:"l2_isolation"`
+	MulticastEnhance types.Bool `tfsdk:"multicast_enhance"`
+	ProxyARP         types.Bool `tfsdk:"proxy_arp"`
+	BSSTransition    types.Bool `tfsdk:"bss_transition"`
+	UAPSD            types.Bool `tfsdk:"uapsd"`
+	FastRoaming      types.Bool `tfsdk:"fast_roaming"`
 }
 
 func (r *wlanResource) Metadata(
@@ -181,6 +191,54 @@ func (r *wlanResource) Schema(
 				Optional: true,
 				Computed: true,
 				Default:  booldefault.StaticBool(false),
+			},
+
+			"l2_isolation": schema.BoolAttribute{
+				MarkdownDescription: "Whether to isolate clients on this WLAN from other networks (L2 isolation). " +
+					"Omitted, the controller's value is used on create and kept on update.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
+
+			"multicast_enhance": schema.BoolAttribute{
+				MarkdownDescription: "Whether to enable multicast enhancement (IGMPv3 snooping, which sends " +
+					"multicast as unicast to clients). Omitted, the controller's value is used on create and kept on update.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
+
+			"proxy_arp": schema.BoolAttribute{
+				MarkdownDescription: "Whether the access point answers ARP requests on behalf of its clients. " +
+					"Omitted, the controller's value is used on create and kept on update.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
+
+			"bss_transition": schema.BoolAttribute{
+				MarkdownDescription: "Whether to advertise BSS transition management, which helps clients roam " +
+					"between access points. Omitted, the controller's value is used on create and kept on update.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
+
+			"uapsd": schema.BoolAttribute{
+				MarkdownDescription: "Whether to enable Unscheduled Automatic Power Save Delivery (U-APSD) for " +
+					"battery-powered clients. Omitted, the controller's value is used on create and kept on update.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
+
+			"fast_roaming": schema.BoolAttribute{
+				MarkdownDescription: "Whether to enable fast roaming between access points (802.11r). " +
+					"Omitted, the controller's value is used on create and kept on update.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 		},
 	}
@@ -444,6 +502,18 @@ func (r *wlanResource) applyPlanToState(plan, state *wlanResourceModel) {
 	if !plan.OptimizeIoTConnectivity.IsNull() && !plan.OptimizeIoTConnectivity.IsUnknown() {
 		state.OptimizeIoTConnectivity = plan.OptimizeIoTConnectivity
 	}
+	for _, pair := range []struct{ planned, stored *types.Bool }{
+		{&plan.L2Isolation, &state.L2Isolation},
+		{&plan.MulticastEnhance, &state.MulticastEnhance},
+		{&plan.ProxyARP, &state.ProxyARP},
+		{&plan.BSSTransition, &state.BSSTransition},
+		{&plan.UAPSD, &state.UAPSD},
+		{&plan.FastRoaming, &state.FastRoaming},
+	} {
+		if !pair.planned.IsNull() && !pair.planned.IsUnknown() {
+			*pair.stored = *pair.planned
+		}
+	}
 }
 
 func (r *wlanResource) modelToAPI(m *wlanResourceModel) *unifi.WLAN {
@@ -499,7 +569,25 @@ func (r *wlanResource) modelToAPI(m *wlanResourceModel) *unifi.WLAN {
 		wlan.OptimizeIotWifiConnectivity = m.OptimizeIoTConnectivity.ValueBool()
 	}
 
+	// Advanced settings are optional: nil leaves the key out, so a create takes
+	// the controller's value and an update keeps the stored one.
+	wlan.L2Isolation = optionalBool(m.L2Isolation)
+	wlan.MulticastEnhanceEnabled = optionalBool(m.MulticastEnhance)
+	wlan.ProxyArp = optionalBool(m.ProxyARP)
+	wlan.BssTransition = optionalBool(m.BSSTransition)
+	wlan.UapsdEnabled = optionalBool(m.UAPSD)
+	wlan.FastRoamingEnabled = optionalBool(m.FastRoaming)
+
 	return wlan
+}
+
+// optionalBool converts a nullable attribute to the pointer the API contract
+// uses for "unset".
+func optionalBool(v types.Bool) *bool {
+	if v.IsNull() || v.IsUnknown() {
+		return nil
+	}
+	return unifi.BoolPtr(v.ValueBool())
 }
 
 func (r *wlanResource) apiToModel(wlan *unifi.WLAN, m *wlanResourceModel, site string) {
@@ -547,4 +635,21 @@ func (r *wlanResource) apiToModel(wlan *unifi.WLAN, m *wlanResourceModel, site s
 	}
 
 	m.OptimizeIoTConnectivity = types.BoolValue(wlan.OptimizeIotWifiConnectivity)
+
+	// A controller that does not report a setting leaves it null rather than
+	// guessing a value.
+	m.L2Isolation = optionalBoolValue(wlan.L2Isolation)
+	m.MulticastEnhance = optionalBoolValue(wlan.MulticastEnhanceEnabled)
+	m.ProxyARP = optionalBoolValue(wlan.ProxyArp)
+	m.BSSTransition = optionalBoolValue(wlan.BssTransition)
+	m.UAPSD = optionalBoolValue(wlan.UapsdEnabled)
+	m.FastRoaming = optionalBoolValue(wlan.FastRoamingEnabled)
+}
+
+// optionalBoolValue converts an optional API field to a nullable attribute.
+func optionalBoolValue(p *bool) types.Bool {
+	if p == nil {
+		return types.BoolNull()
+	}
+	return types.BoolValue(*p)
 }

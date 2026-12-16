@@ -56,6 +56,24 @@ func WLANBlocks(wlans []unifi.WLAN) []ResourceBlock {
 		if w.OptimizeIotWifiConnectivity {
 			block.Attributes = append(block.Attributes, Attr{Key: "optimize_iot_connectivity", Value: HCLBool(true)})
 		}
+		// An advanced setting is emitted only when the controller reports it as
+		// enabled: unset and false both plan from prior state, so leaving them
+		// out keeps an imported WLAN unchanged.
+		for _, setting := range []struct {
+			key   string
+			value *bool
+		}{
+			{"l2_isolation", w.L2Isolation},
+			{"multicast_enhance", w.MulticastEnhanceEnabled},
+			{"proxy_arp", w.ProxyArp},
+			{"bss_transition", w.BssTransition},
+			{"uapsd", w.UapsdEnabled},
+			{"fast_roaming", w.FastRoamingEnabled},
+		} {
+			if setting.value != nil && *setting.value {
+				block.Attributes = append(block.Attributes, Attr{Key: setting.key, Value: HCLBool(true)})
+			}
+		}
 
 		blocks = append(blocks, block)
 	}
