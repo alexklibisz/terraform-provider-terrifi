@@ -792,8 +792,8 @@ func (r *firewallPolicyResource) apiToModel(full *unifi.FirewallPolicyFull, m *f
 	}
 
 	m.MatchIPSec = boolValueOrNull(policy.MatchIPSec)
-	m.Logging = boolValueOrNull(policy.Logging)
-	m.CreateAllowRespond = boolValueOrNull(policy.CreateAllowRespond)
+	m.Logging = optionalBoolFromAPI(m.Logging, policy.Logging)
+	m.CreateAllowRespond = optionalBoolFromAPI(m.CreateAllowRespond, policy.CreateAllowRespond)
 
 	if policy.Index != nil {
 		m.Index = types.Int64Value(*policy.Index)
@@ -823,6 +823,21 @@ func (r *firewallPolicyResource) apiToModel(full *unifi.FirewallPolicyFull, m *f
 func boolValueOrNull(b bool) types.Bool {
 	if b {
 		return types.BoolValue(true)
+	}
+	return types.BoolNull()
+}
+
+// optionalBoolFromAPI converts a controller boolean that cannot distinguish
+// false from unset. A controller true is always reported. A controller false
+// keeps an explicit false from the prior plan or state and is otherwise null,
+// so omitted attributes stay null and a configured true that the controller
+// lost still shows as drift.
+func optionalBoolFromAPI(prior types.Bool, apiValue bool) types.Bool {
+	if apiValue {
+		return types.BoolValue(true)
+	}
+	if !prior.IsNull() && !prior.IsUnknown() && !prior.ValueBool() {
+		return types.BoolValue(false)
 	}
 	return types.BoolNull()
 }

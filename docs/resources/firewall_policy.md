@@ -173,8 +173,8 @@ resource "terrifi_firewall_policy" "holiday_block" {
 - `connection_state_type` (String) — Connection state type. Valid values: `ALL`, `RESPOND_ONLY`, `CUSTOM`. When set to `CUSTOM`, specify individual states via `connection_states`. Default: `ALL`.
 - `connection_states` (Set of String) — Connection states to match (e.g. `NEW`, `ESTABLISHED`, `RELATED`, `INVALID`).
 - `match_ipsec` (Boolean) — Whether to match IPsec traffic.
-- `logging` (Boolean) — Whether to enable syslog logging for matched traffic.
-- `create_allow_respond` (Boolean) — Whether to create a corresponding allow-respond rule. Not supported when the destination zone is the external zone — UniFi handles WAN return traffic at the stateful firewall level automatically. Setting this to `true` with an external zone destination will produce an error at plan time.
+- `logging` (Boolean) — Whether to enable syslog logging for matched traffic. Omitting it or setting it to `false` turns logging off; an explicit `false` is kept in state.
+- `create_allow_respond` (Boolean) — Whether to create a corresponding allow-respond rule. Not supported when the destination zone is the external zone — UniFi handles WAN return traffic at the stateful firewall level automatically. Setting this to `true` with an external zone destination will produce an error at plan time. Omitting it or setting it to `false` turns the rule off; an explicit `false` is kept in state.
 - `schedule` (Block) — Schedule configuration. See [Schedule](#schedule) below.
 - `site` (String) — The site. Defaults to the provider site. Changing this forces a new resource.
 
@@ -238,7 +238,11 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 | `connection_states` | Match a set of connection states | ✅ | ✅ |
 | `match_ipsec` | Set to `true` | ❌ | ❌ |
 | `logging` | Set to `true` | ✅ | ✅ |
+| `logging` | Set to `false` | ✅ | ✅ |
+| `logging` | Remove to turn off | ✅ | ✅ |
 | `create_allow_respond` | Enable for a non-external destination | ✅ | ✅ |
+| `create_allow_respond` | Set to `false` | ✅ | ✅ |
+| `create_allow_respond` | Remove to turn off | ✅ | ✅ |
 | `source.zone_id` | Assign a source zone | ✅ | ✅ |
 | `destination.zone_id` | Assign a destination zone | ✅ | ✅ |
 | `source.ips` | Match an IPv4 subnet | ✅ | ✅ |
@@ -268,7 +272,7 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 
 Configuration acceptance tests run on both targets. Rows marked ❌ on both targets have no dedicated acceptance test for that usage.
 
-Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go).
+Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go), [firewall_policy_bool_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_bool_test.go).
 
 ## Import
 
@@ -277,6 +281,8 @@ Firewall policies can be imported using the policy ID:
 ```shell
 terraform import terrifi_firewall_policy.example <id>
 ```
+
+The controller does not distinguish an explicit `false` from an unset value for `logging` and `create_allow_respond`, so import records them as null when they are off. If the configuration sets one of them to `false`, the first plan after import shows it changing from null to `false`.
 
 To import from a non-default site, use the `site:id` format:
 
