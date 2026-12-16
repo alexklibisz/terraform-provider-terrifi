@@ -103,6 +103,27 @@ resource "terrifi_firewall_policy" "block_mac" {
 }
 ```
 
+### Match a destination client by fixed IP
+
+Reserve an IP address for the client with `terrifi_client_device.example.fixed_ip` and use that address in `destination.ips`.
+The policy matches the IP address, not the client's MAC address.
+
+```terraform
+resource "terrifi_firewall_policy" "allow_trusted_to_client" {
+  name   = "Allow traffic from Trusted to one IoT client"
+  action = "ALLOW"
+
+  source {
+    zone_id = terrifi_firewall_zone.trusted.id
+  }
+
+  destination {
+    zone_id = terrifi_firewall_zone.iot.id
+    ips     = [terrifi_client_device.example.fixed_ip]
+  }
+}
+```
+
 ### Weekly schedule
 
 ```terraform
@@ -199,17 +220,7 @@ resource "terrifi_firewall_policy" "holiday_block" {
 At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set. When none is set, the endpoint matches any target.
 
 The UniFi Network v2 API accepts `CLIENT` as a `matching_target` in `source` but rejects it in `destination` (see [#277](https://github.com/alexklibisz/terraform-provider-terrifi/issues/277)).
-To match a single destination client, reserve an IP address for it and reference its `fixed_ip` in `ips`:
-
-```hcl
-destination {
-  zone_id = terrifi_firewall_zone.iot.id
-  ips     = [terrifi_client_device.example.fixed_ip]
-}
-```
-
-This matches the IP address, not the client's MAC address.
-To match the entire destination network instead, use `network_ids`.
+Use `ips` to [match a destination client by fixed IP](#match-a-destination-client-by-fixed-ip) or `network_ids` to match its entire network.
 
 ### Schedule
 
