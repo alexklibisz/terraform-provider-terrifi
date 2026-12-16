@@ -8,6 +8,7 @@ import (
 	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -16,14 +17,16 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 )
 
 var (
-	_ resource.Resource                = &firewallPolicyResource{}
-	_ resource.ResourceWithImportState = &firewallPolicyResource{}
-	_ resource.ResourceWithModifyPlan  = &firewallPolicyResource{}
+	_ resource.Resource                   = &firewallPolicyResource{}
+	_ resource.ResourceWithImportState    = &firewallPolicyResource{}
+	_ resource.ResourceWithModifyPlan     = &firewallPolicyResource{}
+	_ resource.ResourceWithValidateConfig = &firewallPolicyResource{}
 )
 
 func NewFirewallPolicyResource() resource.Resource {
@@ -138,7 +141,7 @@ func (r *firewallPolicyResource) Schema(
 			Optional:            true,
 		},
 		"device_ids": schema.SetAttribute{
-			MarkdownDescription: "Client device MAC addresses to match. Use the `mac` attribute from `terrifi_client_device` resources.",
+			MarkdownDescription: "Client device MAC addresses to match. Use the `mac` attribute from `terrifi_client_device` resources. Only supported in `source`; in `destination`, use `ips` with the clients' IP addresses or `network_ids` instead.",
 			ElementType:         types.StringType,
 			Optional:            true,
 		},
@@ -488,6 +491,39 @@ func (r *firewallPolicyResource) ImportState(
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
+func (r *firewallPolicyResource) ValidateConfig(
+	ctx context.Context,
+	req resource.ValidateConfigRequest,
+	resp *resource.ValidateConfigResponse,
+) {
+	resp.Diagnostics.Append(validateDestinationDeviceIDs(ctx, req.Config)...)
+}
+
+// destinationDeviceIDsPath is the configuration path of destination.device_ids.
+var destinationDeviceIDsPath = path.Root("destination").AtName("device_ids")
+
+// validateDestinationDeviceIDs rejects device_ids in the destination block.
+// The controller accepts client matching (matching_target CLIENT) only for the
+// policy source, so a destination with device_ids would fail at apply time.
+// A wholly unknown value is skipped because it may still resolve to null;
+// ModifyPlan repeats this check once the value is known.
+func validateDestinationDeviceIDs(ctx context.Context, config tfsdk.Config) diag.Diagnostics {
+	var deviceIDs types.Set
+	diags := config.GetAttribute(ctx, destinationDeviceIDsPath, &deviceIDs)
+	if diags.HasError() || deviceIDs.IsNull() || deviceIDs.IsUnknown() {
+		return diags
+	}
+	diags.AddAttributeError(
+		destinationDeviceIDsPath,
+		"Unsupported Attribute Configuration",
+		"device_ids is only supported in source. "+
+			"The UniFi controller cannot match client devices in a firewall policy destination. "+
+			"To match specific clients in destination, use destination.ips with the clients' IP addresses "+
+			"(for example, the fixed_ip of a terrifi_client_device), or use destination.network_ids to match their networks.",
+	)
+	return diags
+}
+
 func (r *firewallPolicyResource) ModifyPlan(
 	ctx context.Context,
 	req resource.ModifyPlanRequest,
@@ -500,6 +536,12 @@ func (r *firewallPolicyResource) ModifyPlan(
 
 	var plan firewallPolicyResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	// Re-check values that were unknown during ValidateConfig.
+	resp.Diagnostics.Append(validateDestinationDeviceIDs(ctx, req.Config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
