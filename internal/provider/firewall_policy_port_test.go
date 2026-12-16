@@ -81,7 +81,9 @@ func TestFirewallPolicyModifyPlanDerivesPortMatchingType(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%s", endpoint, tc.name), func(t *testing.T) {
 				planType := tc.configType
 				if planType.IsNull() {
-					planType = types.StringValue("ANY")
+					// The configuration omits the attribute, so Terraform proposes
+					// prior state or an unknown value rather than a schema default.
+					planType = types.StringUnknown()
 				}
 				config := firewallPolicyPortTestRaw(t, schemaResp, endpoint, firewallPolicyPortEndpoint(tc.configType, tc.port, tc.portGroupID))
 				plan := firewallPolicyPortTestRaw(t, schemaResp, endpoint, firewallPolicyPortEndpoint(planType, tc.port, tc.portGroupID))
@@ -109,6 +111,23 @@ func TestFirewallPolicyModifyPlanDerivesPortMatchingType(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("stale plan value is replaced", func(t *testing.T) {
+		// Prior state said SPECIFIC and the port is gone, so the plan must say
+		// ANY instead of carrying the old value forward.
+		config := firewallPolicyPortTestRaw(t, schemaResp, "source", firewallPolicyPortEndpoint(types.StringNull(), types.Int64Null(), types.StringNull()))
+		plan := firewallPolicyPortTestRaw(t, schemaResp, "source", firewallPolicyPortEndpoint(types.StringValue("SPECIFIC"), types.Int64Null(), types.StringNull()))
+		req := fwresource.ModifyPlanRequest{
+			Config: tfsdk.Config{Schema: schemaResp.Schema, Raw: config.Raw},
+			Plan:   tfsdk.Plan{Schema: schemaResp.Schema, Raw: plan.Raw},
+		}
+		resp := fwresource.ModifyPlanResponse{Plan: req.Plan}
+		r.ModifyPlan(t.Context(), req, &resp)
+		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+		var got types.String
+		require.False(t, resp.Plan.GetAttribute(t.Context(), path.Root("source").AtName("port_matching_type"), &got).HasError())
+		assert.Equal(t, types.StringValue("ANY"), got)
+	})
 
 	t.Run("omitted endpoint block stays null", func(t *testing.T) {
 		state := firewallPolicyPortTestRaw(t, schemaResp, "source", types.ObjectNull(endpointAttrTypes))
