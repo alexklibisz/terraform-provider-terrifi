@@ -891,3 +891,43 @@ func nestedAttrMap(nb NestedBlock) map[string]string {
 	}
 	return m
 }
+
+func TestNetworkBlocks_domainAndBoot(t *testing.T) {
+	name := "Core"
+	domain := "lan.example"
+	disabled := false
+	server := "192.0.2.10"
+	file := "netboot.xyz.kpxe"
+	empty := ""
+	networks := []unifi.Network{
+		{
+			// Network boot disabled with server and filename kept.
+			ID: "net1", Purpose: "corporate", Name: &name, InternetAccessEnabled: true,
+			DomainName: &domain, DHCPDBootEnabled: &disabled, DHCPDBootServer: &server, DHCPDBootFilename: &file,
+		},
+		{
+			ID: "net2", Purpose: "corporate", Name: func() *string { s := "Plain"; return &s }(), InternetAccessEnabled: true,
+			DomainName: &empty, DHCPDBootServer: &empty,
+		},
+		{
+			ID: "net3", Purpose: "vlan-only", Name: func() *string { s := "VLAN"; return &s }(),
+			DomainName: &domain, DHCPDBootServer: &server,
+		},
+	}
+
+	blocks := NetworkBlocks(networks)
+	require.Len(t, blocks, 3)
+
+	attrs := attrMapFromBlock(blocks[0])
+	assert.Equal(t, `"lan.example"`, attrs["domain_name"])
+	assert.Equal(t, "false", attrs["dhcp_boot_enabled"])
+	assert.Equal(t, `"192.0.2.10"`, attrs["dhcp_boot_server"])
+	assert.Equal(t, `"netboot.xyz.kpxe"`, attrs["dhcp_boot_filename"])
+
+	for _, b := range blocks[1:] {
+		attrs := attrMapFromBlock(b)
+		for _, k := range []string{"domain_name", "dhcp_boot_enabled", "dhcp_boot_server", "dhcp_boot_filename"} {
+			assert.NotContains(t, attrs, k, "%s: %s", b.ResourceName, k)
+		}
+	}
+}

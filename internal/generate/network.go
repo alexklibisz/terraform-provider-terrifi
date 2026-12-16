@@ -73,6 +73,23 @@ func NetworkBlocks(networks []unifi.Network) []ResourceBlock {
 			if !n.InternetAccessEnabled {
 				block.Attributes = append(block.Attributes, Attr{Key: "internet_access_enabled", Value: HCLBool(false)})
 			}
+			if n.DomainName != nil && *n.DomainName != "" {
+				block.Attributes = append(block.Attributes, Attr{Key: "domain_name", Value: HCLString(*n.DomainName)})
+			}
+			// Boot server and filename are kept while network boot is disabled,
+			// so emit them, and an explicit dhcp_boot_enabled, whenever stored.
+			hasBootServer := n.DHCPDBootServer != nil && *n.DHCPDBootServer != ""
+			hasBootFilename := n.DHCPDBootFilename != nil && *n.DHCPDBootFilename != ""
+			bootEnabled := n.DHCPDBootEnabled != nil && *n.DHCPDBootEnabled
+			if bootEnabled || hasBootServer || hasBootFilename {
+				block.Attributes = append(block.Attributes, Attr{Key: "dhcp_boot_enabled", Value: HCLBool(bootEnabled)})
+			}
+			if hasBootServer {
+				block.Attributes = append(block.Attributes, Attr{Key: "dhcp_boot_server", Value: HCLString(*n.DHCPDBootServer)})
+			}
+			if hasBootFilename {
+				block.Attributes = append(block.Attributes, Attr{Key: "dhcp_boot_filename", Value: HCLString(*n.DHCPDBootFilename)})
+			}
 		}
 
 		blocks = append(blocks, block)
