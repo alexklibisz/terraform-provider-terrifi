@@ -215,6 +215,20 @@ func TestValidateNetworkModel(t *testing.T) {
 			m.Purpose = types.StringValue("vlan-only")
 			m.DHCPBootEnabled = types.BoolValue(false)
 		}, "corporate"},
+		// An unknown value can still resolve to null, so validation must defer
+		// instead of rejecting the configuration: Terraform validates
+		// configurations that read variables or resource attributes whose
+		// values it does not know yet.
+		{"vlan-only with unknown domain_name", func(m *networkResourceModel) {
+			m.Purpose = types.StringValue("vlan-only")
+			m.DomainName = types.StringUnknown()
+		}, ""},
+		{"vlan-only with unknown boot", func(m *networkResourceModel) {
+			m.Purpose = types.StringValue("vlan-only")
+			m.DHCPBootEnabled = types.BoolUnknown()
+			m.DHCPBootServer = types.StringUnknown()
+			m.DHCPBootFilename = types.StringUnknown()
+		}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := corporateNetworkModel()

@@ -443,7 +443,7 @@ func validateNetworkModel(m *networkResourceModel) diag.Diagnostics {
 			"dhcp_boot_server":   m.DHCPBootServer,
 			"dhcp_boot_filename": m.DHCPBootFilename,
 		} {
-			if !v.IsNull() {
+			if configured(v) {
 				diags.AddAttributeError(path.Root(name), "Invalid Attribute Combination",
 					fmt.Sprintf("`%s` is only valid for `corporate` networks; `vlan-only` networks have no DHCP server.", name))
 			}
