@@ -9,10 +9,12 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -61,25 +63,26 @@ func (m icmpTypenameStatePlanModifier) PlanModifyString(ctx context.Context, req
 	resp.PlanValue = req.StateValue
 }
 
-// ValidateConfig requires an explicit SPECIFIC port matching type alongside
-// ports.
+// validateFirewallPolicyPorts requires an explicit SPECIFIC port matching type
+// alongside ports.
 // port_matching_type carries a static ANY default, and the controller request
 // derives SPECIFIC from ports, so a configuration that leaves the type out
 // would plan ANY and differ from the applied state on every plan.
-func (r *firewallPolicyResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
-	if req.Config.Raw.IsNull() {
-		return
+func validateFirewallPolicyPorts(ctx context.Context, config tfsdk.Config) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if config.Raw.IsNull() {
+		return diags
 	}
 	for _, endpoint := range []string{"source", "destination"} {
 		var ports types.Set
-		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(endpoint).AtName("ports"), &ports)...)
-		if resp.Diagnostics.HasError() || ports.IsNull() || ports.IsUnknown() {
+		diags.Append(config.GetAttribute(ctx, path.Root(endpoint).AtName("ports"), &ports)...)
+		if diags.HasError() || ports.IsNull() || ports.IsUnknown() {
 			continue
 		}
 		var matchingType types.String
-		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(endpoint).AtName("port_matching_type"), &matchingType)...)
-		if resp.Diagnostics.HasError() {
-			return
+		diags.Append(config.GetAttribute(ctx, path.Root(endpoint).AtName("port_matching_type"), &matchingType)...)
+		if diags.HasError() {
+			return diags
 		}
 		if matchingType.IsUnknown() {
 			continue
@@ -87,12 +90,13 @@ func (r *firewallPolicyResource) ValidateConfig(ctx context.Context, req resourc
 		if matchingType.ValueString() == "SPECIFIC" {
 			continue
 		}
-		resp.Diagnostics.AddAttributeError(
+		diags.AddAttributeError(
 			path.Root(endpoint).AtName("port_matching_type"),
 			"Missing Port Matching Type",
 			fmt.Sprintf("Set port_matching_type to SPECIFIC in the %s block when ports is set.", endpoint),
 		)
 	}
+	return diags
 }
 
 // knownOrNull returns v, or null when v is unknown.

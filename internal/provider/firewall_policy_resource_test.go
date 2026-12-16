@@ -869,7 +869,7 @@ func TestFirewallPolicyAPIToModel(t *testing.T) {
 		assert.True(t, srcModel.DeviceIDs.IsNull())
 	})
 
-	t.Run("zero-value booleans are null", func(t *testing.T) {
+	t.Run("false booleans are false", func(t *testing.T) {
 		policy := &unifi.FirewallPolicy{
 			ID:      "pol-003",
 			Name:    "Test",
@@ -887,9 +887,9 @@ func TestFirewallPolicyAPIToModel(t *testing.T) {
 		r.apiToModel(&unifi.FirewallPolicyFull{FirewallPolicy: policy}, &model, "default")
 
 		assert.False(t, model.Enabled.ValueBool())
-		assert.True(t, model.Logging.IsNull())
-		assert.True(t, model.MatchIPSec.IsNull())
-		assert.True(t, model.CreateAllowRespond.IsNull())
+		assert.Equal(t, types.BoolValue(false), model.Logging)
+		assert.Equal(t, types.BoolValue(false), model.MatchIPSec)
+		assert.Equal(t, types.BoolValue(false), model.CreateAllowRespond)
 	})
 
 	t.Run("nil index", func(t *testing.T) {
@@ -1447,7 +1447,7 @@ func TestFirewallPolicyApplyPlanToState(t *testing.T) {
 		assert.True(t, state.Schedule.IsNull(), "schedule should be cleared when removed from plan")
 	})
 
-	t.Run("null optional fields in plan propagate to state", func(t *testing.T) {
+	t.Run("cleared optional fields in plan propagate to state", func(t *testing.T) {
 		state := &firewallPolicyResourceModel{
 			Name:               types.StringValue("My Policy"),
 			Action:             types.StringValue("ALLOW"),
@@ -1461,18 +1461,18 @@ func TestFirewallPolicyApplyPlanToState(t *testing.T) {
 			Name:               types.StringValue("My Policy"),
 			Action:             types.StringValue("ALLOW"),
 			Description:        types.StringNull(),
-			Logging:            types.BoolNull(),
-			MatchIPSec:         types.BoolNull(),
-			CreateAllowRespond: types.BoolNull(),
+			Logging:            types.BoolValue(false),
+			MatchIPSec:         types.BoolValue(false),
+			CreateAllowRespond: types.BoolValue(false),
 			Schedule:           types.ObjectNull(scheduleAttrTypes),
 		}
 
 		r.applyPlanToState(plan, state)
 
 		assert.True(t, state.Description.IsNull(), "description should be cleared")
-		assert.True(t, state.Logging.IsNull(), "logging should be cleared")
-		assert.True(t, state.MatchIPSec.IsNull(), "match_ipsec should be cleared")
-		assert.True(t, state.CreateAllowRespond.IsNull(), "create_allow_respond should be cleared")
+		assert.Equal(t, types.BoolValue(false), state.Logging, "logging should be cleared")
+		assert.Equal(t, types.BoolValue(false), state.MatchIPSec, "match_ipsec should be cleared")
+		assert.Equal(t, types.BoolValue(false), state.CreateAllowRespond, "create_allow_respond should be cleared")
 	})
 }
 
@@ -3442,7 +3442,7 @@ resource "terrifi_firewall_policy" "test" {
 `, srcZoneName, policyName, externalZoneID),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("terrifi_firewall_policy.test", "action", "ALLOW"),
-					resource.TestCheckNoResourceAttr("terrifi_firewall_policy.test", "create_allow_respond"),
+					resource.TestCheckResourceAttr("terrifi_firewall_policy.test", "create_allow_respond", "false"),
 				),
 			},
 		},

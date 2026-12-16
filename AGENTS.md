@@ -31,7 +31,7 @@ All provider code lives in `internal/provider/`. Each resource follows the Terra
 
 ### Key Patterns
 
-- **Null-aware field handling**: Terraform wrapper types (`types.String`, `types.Bool`, `types.Int64`) distinguish null/unknown/set. Optional fields use pointer types in local UniFi contracts. Zero values are treated as null to avoid spurious diffs.
+- **Null-aware field handling**: Terraform wrapper types (`types.String`, `types.Bool`, `types.Int64`) distinguish null, unknown, and known values. Use pointers in UniFi contracts when the API distinguishes an absent field from a zero value.
 - **Full object updates via `applyPlanToState()`**: The UniFi API requires sending complete objects on PUT. Each resource has an `applyPlanToState()` method that merges the user's planned changes into the current state before sending, preventing accidental clearing of API-set fields.
 - **Site fallback**: Resources have an optional `site` attribute that falls back to the provider's default site via `Client.SiteOrDefault()`.
 - **Configuration cascading**: HCL attributes → environment variables (`UNIFI_API`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_API_KEY`, `UNIFI_INSECURE`, `UNIFI_SITE`) → defaults.
@@ -50,6 +50,14 @@ Full-object API writes and serialization defaults must not reset these settings.
 Interpret omitted, null, and unknown values according to the attribute's schema and Terraform Plugin Framework semantics.
 Omitting an optional/computed attribute does not by itself relinquish ownership or request a reset; it may retain its prior state or use a controller-computed value.
 This ownership model does not remove the need for correct refresh and drift handling, imports, or consistency between configuration, plan, and resulting state.
+
+### Omitted vs. Disabled Settings
+
+Choose the schema based on what removing the attribute should do:
+
+- **Reset to a known default:** Use `Optional` + `Computed` with a static default. For example, firewall policy `logging` defaults to `false`. Read the controller value directly, without consulting prior state to distinguish `false` from `null`.
+- **Select a distinct mode:** Preserve the distinction between `null` and the explicit value. For example, omitting `link_debounce_ms` selects Auto, while `0` selects Off.
+- **Keep the controller's value:** Use `Optional` + `Computed` without a static default and document that removal does not reset the setting.
 
 ### Testing
 
