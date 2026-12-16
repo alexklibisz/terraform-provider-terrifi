@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 // create guest networks with several payload variants and logs the purpose the
 // controller stores for each one.
 func TestAccNetwork_guestProbe(t *testing.T) {
+	if os.Getenv("TF_ACC") == "" {
+		t.Skip("Acceptance tests skipped unless env 'TF_ACC' set")
+	}
 	preCheck(t)
 
 	ctx := context.Background()
