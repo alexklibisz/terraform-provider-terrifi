@@ -384,32 +384,58 @@ func (r *networkResource) ModifyPlan(
 		return
 	}
 
+	var config networkResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	// vlan-only networks carry no IP configuration or DHCP. Null out those
 	// fields so schema defaults (e.g. dhcp_lease=86400) don't produce a
 	// perpetual plan diff against the API response, which omits them entirely.
-	plan.Subnet = types.StringNull()
-	plan.DHCPEnabled = types.BoolValue(false)
-	plan.DHCPStart = types.StringNull()
-	plan.DHCPStop = types.StringNull()
-	plan.DHCPLease = types.Int64Null()
-	plan.DHCPDns = types.ListNull(types.StringType)
-	// ValidateConfig rejects configured domain and boot values for vlan-only,
-	// so these only replace computed placeholders.
-	plan.DomainName = types.StringNull()
-	plan.DHCPBootEnabled = types.BoolNull()
-	plan.DHCPBootServer = types.StringNull()
-	plan.DHCPBootFilename = types.StringNull()
+	// Leave values that are unknown at plan time alone: Terraform rejects a
+	// known plan value for an unknown configuration value, and the unknown
+	// may still resolve to null (for example a reference to an unset
+	// computed attribute).
+	if !config.Subnet.IsUnknown() {
+		plan.Subnet = types.StringNull()
+	}
+	if !config.DHCPEnabled.IsUnknown() {
+		plan.DHCPEnabled = types.BoolValue(false)
+	}
+	if !config.DHCPStart.IsUnknown() {
+		plan.DHCPStart = types.StringNull()
+	}
+	if !config.DHCPStop.IsUnknown() {
+		plan.DHCPStop = types.StringNull()
+	}
+	if !config.DHCPLease.IsUnknown() {
+		plan.DHCPLease = types.Int64Null()
+	}
+	if !config.DHCPDns.IsUnknown() {
+		plan.DHCPDns = types.ListNull(types.StringType)
+	}
+	// ValidateConfig rejects configured (known) domain and boot values for
+	// vlan-only, so these only replace computed placeholders; deferred
+	// unknown values are preserved for the same reason as above.
+	if !config.DomainName.IsUnknown() {
+		plan.DomainName = types.StringNull()
+	}
+	if !config.DHCPBootEnabled.IsUnknown() {
+		plan.DHCPBootEnabled = types.BoolNull()
+	}
+	if !config.DHCPBootServer.IsUnknown() {
+		plan.DHCPBootServer = types.StringNull()
+	}
+	if !config.DHCPBootFilename.IsUnknown() {
+		plan.DHCPBootFilename = types.StringNull()
+	}
 
 	// internet_access_enabled is not meaningful for vlan-only networks. Override
 	// the schema default (true) to false — but only when the user did not
 	// explicitly set the field in their config. If the user set it explicitly we
 	// must leave the plan value alone or Terraform will reject the plan with
 	// "planned value does not match config value".
-	var config networkResourceModel
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
 	if config.InternetAccessEnabled.IsNull() {
 		plan.InternetAccessEnabled = types.BoolValue(false)
 	}

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -244,6 +245,150 @@ func TestValidateNetworkModel(t *testing.T) {
 				all += d.Summary() + " " + d.Detail() + "\n"
 			}
 			assert.Contains(t, all, tc.wantErr)
+		})
+	}
+}
+
+// A vlan-only network can reference a computed attribute that is unknown at
+// plan time and only resolves to null later. ModifyPlan must keep those
+// unknown values, because Terraform rejects a plan that replaces an unknown
+// configuration value with a known one. Values whose configuration is null
+// still lose the schema default or state placeholder.
+func TestNetworkModifyPlanVLANOnlyUnknownValues(t *testing.T) {
+	ctx := t.Context()
+	r := &networkResource{}
+	var schemaResp resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+
+	for _, tc := range []struct {
+		name   string
+		config func(m *networkResourceModel)
+		plan   func(m *networkResourceModel)
+		check  func(t *testing.T, m networkResourceModel)
+	}{
+		{
+			name: "unknown config is preserved",
+			config: func(m *networkResourceModel) {
+				m.Subnet = types.StringUnknown()
+				m.DHCPEnabled = types.BoolUnknown()
+				m.DHCPStart = types.StringUnknown()
+				m.DHCPStop = types.StringUnknown()
+				m.DHCPLease = types.Int64Unknown()
+				m.DHCPDns = types.ListUnknown(types.StringType)
+				m.DomainName = types.StringUnknown()
+				m.DHCPBootEnabled = types.BoolUnknown()
+				m.DHCPBootServer = types.StringUnknown()
+				m.DHCPBootFilename = types.StringUnknown()
+			},
+			plan: func(m *networkResourceModel) {
+				m.Subnet = types.StringUnknown()
+				m.DHCPEnabled = types.BoolUnknown()
+				m.DHCPStart = types.StringUnknown()
+				m.DHCPStop = types.StringUnknown()
+				m.DHCPLease = types.Int64Unknown()
+				m.DHCPDns = types.ListUnknown(types.StringType)
+				m.DomainName = types.StringUnknown()
+				m.DHCPBootEnabled = types.BoolUnknown()
+				m.DHCPBootServer = types.StringUnknown()
+				m.DHCPBootFilename = types.StringUnknown()
+			},
+			check: func(t *testing.T, m networkResourceModel) {
+				assert.True(t, m.Subnet.IsUnknown())
+				assert.True(t, m.DHCPEnabled.IsUnknown())
+				assert.True(t, m.DHCPStart.IsUnknown())
+				assert.True(t, m.DHCPStop.IsUnknown())
+				assert.True(t, m.DHCPLease.IsUnknown())
+				assert.True(t, m.DHCPDns.IsUnknown())
+				assert.True(t, m.DomainName.IsUnknown())
+				assert.True(t, m.DHCPBootEnabled.IsUnknown())
+				assert.True(t, m.DHCPBootServer.IsUnknown())
+				assert.True(t, m.DHCPBootFilename.IsUnknown())
+			},
+		},
+		{
+			name:   "null config is cleared",
+			config: func(m *networkResourceModel) {},
+			plan: func(m *networkResourceModel) {
+				m.Subnet = types.StringValue("192.0.2.0/24")
+				m.DHCPEnabled = types.BoolValue(true)
+				m.DHCPStart = types.StringValue("192.0.2.10")
+				m.DHCPStop = types.StringValue("192.0.2.20")
+				m.DHCPLease = types.Int64Value(86400)
+				m.DHCPDns = types.ListValueMust(types.StringType, []attr.Value{types.StringValue("192.0.2.53")})
+				m.DomainName = types.StringValue("lan.example")
+				m.DHCPBootEnabled = types.BoolValue(true)
+				m.DHCPBootServer = types.StringValue("192.0.2.10")
+				m.DHCPBootFilename = types.StringValue("pxelinux.0")
+			},
+			check: func(t *testing.T, m networkResourceModel) {
+				assert.True(t, m.Subnet.IsNull())
+				assert.Equal(t, types.BoolValue(false), m.DHCPEnabled)
+				assert.True(t, m.DHCPStart.IsNull())
+				assert.True(t, m.DHCPStop.IsNull())
+				assert.True(t, m.DHCPLease.IsNull())
+				assert.True(t, m.DHCPDns.IsNull())
+				assert.True(t, m.DomainName.IsNull())
+				assert.True(t, m.DHCPBootEnabled.IsNull())
+				assert.True(t, m.DHCPBootServer.IsNull())
+				assert.True(t, m.DHCPBootFilename.IsNull())
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			planModel := &networkResourceModel{
+				ID:                    types.StringUnknown(),
+				Site:                  types.StringValue("default"),
+				Name:                  types.StringValue("n"),
+				Purpose:               types.StringValue("vlan-only"),
+				VLANId:                types.Int64Value(10),
+				Subnet:                types.StringNull(),
+				NetworkGroup:          types.StringValue("LAN"),
+				DHCPEnabled:           types.BoolValue(false),
+				DHCPStart:             types.StringNull(),
+				DHCPStop:              types.StringNull(),
+				DHCPLease:             types.Int64Value(86400),
+				DHCPDns:               types.ListNull(types.StringType),
+				InternetAccessEnabled: types.BoolValue(true),
+				DomainName:            types.StringNull(),
+				DHCPBootEnabled:       types.BoolNull(),
+				DHCPBootServer:        types.StringNull(),
+				DHCPBootFilename:      types.StringNull(),
+			}
+			tc.plan(planModel)
+			plan := tfsdk.Plan{Schema: schemaResp.Schema}
+			require.False(t, plan.Set(ctx, planModel).HasError())
+
+			configModel := &networkResourceModel{
+				ID:                    types.StringNull(),
+				Site:                  types.StringNull(),
+				Name:                  types.StringValue("n"),
+				Purpose:               types.StringValue("vlan-only"),
+				VLANId:                types.Int64Value(10),
+				Subnet:                types.StringNull(),
+				NetworkGroup:          types.StringNull(),
+				DHCPEnabled:           types.BoolNull(),
+				DHCPStart:             types.StringNull(),
+				DHCPStop:              types.StringNull(),
+				DHCPLease:             types.Int64Null(),
+				DHCPDns:               types.ListNull(types.StringType),
+				InternetAccessEnabled: types.BoolNull(),
+				DomainName:            types.StringNull(),
+				DHCPBootEnabled:       types.BoolNull(),
+				DHCPBootServer:        types.StringNull(),
+				DHCPBootFilename:      types.StringNull(),
+			}
+			tc.config(configModel)
+			configState := tfsdk.State{Schema: schemaResp.Schema}
+			require.False(t, configState.Set(ctx, configModel).HasError())
+			config := tfsdk.Config{Schema: schemaResp.Schema, Raw: configState.Raw}
+
+			resp := resource.ModifyPlanResponse{Plan: plan}
+			r.ModifyPlan(ctx, resource.ModifyPlanRequest{Config: config, Plan: plan}, &resp)
+			require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+
+			var got networkResourceModel
+			require.False(t, resp.Plan.Get(ctx, &got).HasError())
+			tc.check(t, got)
 		})
 	}
 }
