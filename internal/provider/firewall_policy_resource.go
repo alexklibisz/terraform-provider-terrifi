@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -48,6 +49,8 @@ type firewallPolicyResourceModel struct {
 	MatchIPSec          types.Bool   `tfsdk:"match_ipsec"`
 	Logging             types.Bool   `tfsdk:"logging"`
 	CreateAllowRespond  types.Bool   `tfsdk:"create_allow_respond"`
+	ICMPTypename        types.String `tfsdk:"icmp_typename"`
+	ICMPV6Typename      types.String `tfsdk:"icmp_v6_typename"`
 	Index               types.Int64  `tfsdk:"index"`
 	Source              types.Object `tfsdk:"source"`
 	Destination         types.Object `tfsdk:"destination"`
@@ -62,6 +65,7 @@ type firewallPolicyEndpointModel struct {
 	DeviceIDs          types.Set    `tfsdk:"device_ids"`
 	PortMatchingType   types.String `tfsdk:"port_matching_type"`
 	Port               types.Int64  `tfsdk:"port"`
+	Ports              types.Set    `tfsdk:"ports"`
 	PortGroupID        types.String `tfsdk:"port_group_id"`
 	MatchOppositePorts types.Bool   `tfsdk:"match_opposite_ports"`
 	MatchOppositeIPs   types.Bool   `tfsdk:"match_opposite_ips"`
@@ -87,6 +91,7 @@ var endpointAttrTypes = map[string]attr.Type{
 	"device_ids":           types.SetType{ElemType: types.StringType},
 	"port_matching_type":   types.StringType,
 	"port":                 types.Int64Type,
+	"ports":                types.SetType{ElemType: types.StringType},
 	"port_group_id":        types.StringType,
 	"match_opposite_ports": types.BoolType,
 	"match_opposite_ips":   types.BoolType,
@@ -143,7 +148,7 @@ func (r *firewallPolicyResource) Schema(
 			Optional:            true,
 		},
 		"port_matching_type": schema.StringAttribute{
-			MarkdownDescription: "Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. Default: `ANY`. Automatically derived when `port` or `port_group_id` is set.",
+			MarkdownDescription: "Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. Default: `ANY`. Automatically derived when `port` or `port_group_id` is set. Set it to `SPECIFIC` when `ports` is set.",
 			Optional:            true,
 			Computed:            true,
 			Default:             stringdefault.StaticString("ANY"),
@@ -154,6 +159,18 @@ func (r *firewallPolicyResource) Schema(
 		"port": schema.Int64Attribute{
 			MarkdownDescription: "Specific port number to match (when `port_matching_type` is `SPECIFIC`).",
 			Optional:            true,
+		},
+		"ports": schema.SetAttribute{
+			MarkdownDescription: "Port list or range to match (when `port_matching_type` is `SPECIFIC`), e.g. `[\"80\", \"443\", \"8000-8100\"]`. Each entry is a port number or a range. Use `port` for a single port, and set `port_matching_type` to `SPECIFIC`. Conflicts with `port` and `port_group_id`.",
+			ElementType:         types.StringType,
+			Optional:            true,
+			Validators: []validator.Set{
+				firewallPolicyPortsValidator{},
+				setvalidator.ConflictsWith(
+					path.MatchRelative().AtParent().AtName("port"),
+					path.MatchRelative().AtParent().AtName("port_group_id"),
+				),
+			},
 		},
 		"port_group_id": schema.StringAttribute{
 			MarkdownDescription: "Port group ID to match (when `port_matching_type` is `OBJECT`).",
@@ -265,6 +282,22 @@ func (r *firewallPolicyResource) Schema(
 			"create_allow_respond": schema.BoolAttribute{
 				MarkdownDescription: "Whether to automatically create a corresponding allow-respond rule. Not supported when the destination zone is the external zone — UniFi handles WAN return traffic at the stateful firewall level automatically.",
 				Optional:            true,
+			},
+
+			"icmp_typename": schema.StringAttribute{
+				MarkdownDescription: "ICMP type to match, as the controller names it, e.g. `ANY` or `ECHO_REQUEST`. When omitted, the controller's value is kept, or chosen by the controller when the policy is created or its `protocol` changes.",
+				Optional:            true,
+				Computed:            true,
+				Validators:          []validator.String{icmpTypenameValidator},
+				PlanModifiers:       []planmodifier.String{icmpTypenameStatePlanModifier{}},
+			},
+
+			"icmp_v6_typename": schema.StringAttribute{
+				MarkdownDescription: "ICMPv6 type to match, as the controller names it, e.g. `ANY` or `ECHO_REQUEST`. When omitted, the controller's value is kept, or chosen by the controller when the policy is created or its `protocol` changes.",
+				Optional:            true,
+				Computed:            true,
+				Validators:          []validator.String{icmpTypenameValidator},
+				PlanModifiers:       []planmodifier.String{icmpTypenameStatePlanModifier{}},
 			},
 
 			"index": schema.Int64Attribute{
@@ -580,6 +613,10 @@ func (r *firewallPolicyResource) applyPlanToState(plan, state *firewallPolicyRes
 	if !plan.CreateAllowRespond.IsUnknown() {
 		state.CreateAllowRespond = plan.CreateAllowRespond
 	}
+	// An unknown ICMP type means the controller chooses it, so the stale state
+	// value must not be sent (see icmpTypenameStatePlanModifier).
+	state.ICMPTypename = knownOrNull(plan.ICMPTypename)
+	state.ICMPV6Typename = knownOrNull(plan.ICMPV6Typename)
 	if !plan.Index.IsNull() && !plan.Index.IsUnknown() {
 		state.Index = plan.Index
 	}
@@ -606,6 +643,8 @@ func (r *firewallPolicyResource) modelToAPI(ctx context.Context, m *firewallPoli
 		Logging:             m.Logging.ValueBool(),
 		MatchIPSec:          m.MatchIPSec.ValueBool(),
 		CreateAllowRespond:  m.CreateAllowRespond.ValueBool(),
+		ICMPTypename:        m.ICMPTypename.ValueString(),
+		ICMPV6Typename:      m.ICMPV6Typename.ValueString(),
 	}
 
 	if !m.Index.IsNull() && !m.Index.IsUnknown() {
@@ -653,6 +692,7 @@ func endpointModelToAPI(ctx context.Context, m *firewallPolicyEndpointModel) *un
 		v := m.Port.ValueInt64()
 		ep.Port = &v
 	}
+	ep.Ports = portsModelToAPI(ctx, m.Ports)
 
 	ep.MatchingTarget, ep.IPs = resolveMatchingTarget(ctx, m)
 
@@ -672,6 +712,7 @@ func destinationModelToAPI(ctx context.Context, m *firewallPolicyEndpointModel) 
 		v := m.Port.ValueInt64()
 		ep.Port = &v
 	}
+	ep.Ports = portsModelToAPI(ctx, m.Ports)
 
 	ep.MatchingTarget, ep.IPs = resolveMatchingTarget(ctx, m)
 
@@ -794,6 +835,8 @@ func (r *firewallPolicyResource) apiToModel(full *unifi.FirewallPolicyFull, m *f
 	m.MatchIPSec = boolValueOrNull(policy.MatchIPSec)
 	m.Logging = boolValueOrNull(policy.Logging)
 	m.CreateAllowRespond = boolValueOrNull(policy.CreateAllowRespond)
+	m.ICMPTypename = stringValueOrNull(policy.ICMPTypename)
+	m.ICMPV6Typename = stringValueOrNull(policy.ICMPV6Typename)
 
 	if policy.Index != nil {
 		m.Index = types.Int64Value(*policy.Index)
@@ -842,6 +885,7 @@ func endpointAPIToModel(src *unifi.FirewallPolicySource) types.Object {
 		attrs["port"] = types.Int64Null()
 	}
 
+	attrs["ports"] = portsAPIToModel(src.Ports)
 	populateTypedEndpointFields(attrs, src.MatchingTarget, src.IPs)
 
 	return types.ObjectValueMust(endpointAttrTypes, attrs)
@@ -862,6 +906,7 @@ func destinationAPIToModel(dst *unifi.FirewallPolicyDestination) types.Object {
 		attrs["port"] = types.Int64Null()
 	}
 
+	attrs["ports"] = portsAPIToModel(dst.Ports)
 	populateTypedEndpointFields(attrs, dst.MatchingTarget, dst.IPs)
 
 	return types.ObjectValueMust(endpointAttrTypes, attrs)
