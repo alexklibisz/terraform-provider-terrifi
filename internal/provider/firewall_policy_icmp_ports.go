@@ -47,6 +47,11 @@ func (m icmpTypenameStatePlanModifier) PlanModifyString(ctx context.Context, req
 	if !req.PlanValue.IsUnknown() || req.StateValue.IsNull() || req.State.Raw.IsNull() {
 		return
 	}
+	// A configured value stays unknown, so an expression that resolves during
+	// apply is not replaced by the prior type and then contradicted by it.
+	if req.ConfigValue.IsUnknown() {
+		return
+	}
 	var planned, prior types.String
 	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("protocol"), &planned)...)
 	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("protocol"), &prior)...)
@@ -136,10 +141,24 @@ func (v firewallPolicyPortsValidator) ValidateSet(ctx context.Context, req valid
 		return
 	}
 	elems := req.ConfigValue.Elements()
+	// An empty set sends no port, so the controller returns ports the plan does
+	// not hold. Removing the attribute leaves ports unset instead.
+	if len(elems) == 0 {
+		resp.Diagnostics.AddAttributeError(req.Path, "Empty Ports",
+			"ports must hold at least one port number or range. Remove the attribute to leave ports unset.")
+		return
+	}
 	hasRange := false
 	for _, e := range elems {
 		s, ok := e.(types.String)
-		if !ok || s.IsNull() || s.IsUnknown() {
+		if !ok {
+			continue
+		}
+		if s.IsUnknown() {
+			continue
+		}
+		if s.IsNull() {
+			resp.Diagnostics.AddAttributeError(req.Path, "Invalid Port", "A ports entry cannot be null.")
 			continue
 		}
 		isRange, err := parsePortEntry(s.ValueString())

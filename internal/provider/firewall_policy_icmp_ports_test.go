@@ -199,23 +199,28 @@ func TestICMPTypenamePlanModifier(t *testing.T) {
 			planProtocol  types.String
 			planValue     types.String
 			stateValue    types.String
+			configValue   types.String
 			want          types.String
 		}{
-			{"unchanged protocol keeps state", types.StringValue("icmp"), types.StringValue("icmp"), types.StringUnknown(), types.StringValue("ECHO_REQUEST"), types.StringValue("ECHO_REQUEST")},
-			{"changed protocol stays unknown", types.StringValue("icmp"), types.StringValue("tcp"), types.StringUnknown(), types.StringValue("ECHO_REQUEST"), types.StringUnknown()},
-			{"unknown protocol stays unknown", types.StringValue("icmp"), types.StringUnknown(), types.StringUnknown(), types.StringValue("ECHO_REQUEST"), types.StringUnknown()},
-			{"configured value is kept", types.StringValue("icmp"), types.StringValue("icmp"), types.StringValue("ANY"), types.StringValue("ECHO_REQUEST"), types.StringValue("ANY")},
-			{"create stays unknown", types.StringValue("icmp"), types.StringValue("icmp"), types.StringUnknown(), types.StringNull(), types.StringUnknown()},
+			{name: "unchanged protocol keeps state", stateProtocol: types.StringValue("icmp"), planProtocol: types.StringValue("icmp"), planValue: types.StringUnknown(), stateValue: types.StringValue("ECHO_REQUEST"), configValue: types.StringNull(), want: types.StringValue("ECHO_REQUEST")},
+			{name: "changed protocol stays unknown", stateProtocol: types.StringValue("icmp"), planProtocol: types.StringValue("tcp"), planValue: types.StringUnknown(), stateValue: types.StringValue("ECHO_REQUEST"), configValue: types.StringNull(), want: types.StringUnknown()},
+			{name: "unknown protocol stays unknown", stateProtocol: types.StringValue("icmp"), planProtocol: types.StringUnknown(), planValue: types.StringUnknown(), stateValue: types.StringValue("ECHO_REQUEST"), configValue: types.StringNull(), want: types.StringUnknown()},
+			{name: "configured value is kept", stateProtocol: types.StringValue("icmp"), planProtocol: types.StringValue("icmp"), planValue: types.StringValue("ANY"), stateValue: types.StringValue("ECHO_REQUEST"), configValue: types.StringValue("ANY"), want: types.StringValue("ANY")},
+			{name: "create stays unknown", stateProtocol: types.StringValue("icmp"), planProtocol: types.StringValue("icmp"), planValue: types.StringUnknown(), stateValue: types.StringNull(), configValue: types.StringNull(), want: types.StringUnknown()},
+			// An expression that resolves during apply stays unknown, so the
+			// plan is not replaced by the prior type and then contradicted.
+			{name: "configured unknown stays unknown", stateProtocol: types.StringValue("icmp"), planProtocol: types.StringValue("icmp"), planValue: types.StringUnknown(), stateValue: types.StringValue("ECHO_REQUEST"), configValue: types.StringUnknown(), want: types.StringUnknown()},
 		} {
 			t.Run(fmt.Sprintf("%s/%s", attrName, tc.name), func(t *testing.T) {
 				state := raw(t, tc.stateProtocol)
 				plan := raw(t, tc.planProtocol)
 				req := planmodifier.StringRequest{
-					Path:       path.Root(attrName),
-					PlanValue:  tc.planValue,
-					StateValue: tc.stateValue,
-					Plan:       tfsdk.Plan{Schema: plan.Schema, Raw: plan.Raw},
-					State:      state,
+					Path:        path.Root(attrName),
+					PlanValue:   tc.planValue,
+					StateValue:  tc.stateValue,
+					ConfigValue: tc.configValue,
+					Plan:        tfsdk.Plan{Schema: plan.Schema, Raw: plan.Raw},
+					State:       state,
 				}
 				if tc.stateValue.IsNull() {
 					req.State = tfsdk.State{Schema: schemaResp.Schema, Raw: state.Raw.Copy()}
@@ -250,6 +255,7 @@ func TestFirewallPolicyPortsValidator(t *testing.T) {
 		{"leading zero", []string{"080", "443"}, true},
 		{"empty", []string{"", "80"}, true},
 		{"open range", []string{"8000-"}, true},
+		{"empty set", []string{}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vals := make([]attr.Value, len(tc.ports))
@@ -269,6 +275,18 @@ func TestFirewallPolicyPortsValidator(t *testing.T) {
 			firewallPolicyPortsValidator{}.ValidateSet(t.Context(), validator.SetRequest{ConfigValue: v}, &resp)
 			assert.False(t, resp.Diagnostics.HasError())
 		}
+	})
+
+	// A null entry would be dropped from the request, so it fails the plan
+	// instead of arriving without the ports that were configured beside it.
+	t.Run("null entry is rejected", func(t *testing.T) {
+		set := types.SetValueMust(types.StringType, []attr.Value{
+			types.StringNull(), types.StringValue("80"), types.StringValue("443"),
+		})
+		var resp validator.SetResponse
+		firewallPolicyPortsValidator{}.ValidateSet(t.Context(), validator.SetRequest{Path: path.Root("destination").AtName("ports"), ConfigValue: set}, &resp)
+		require.True(t, resp.Diagnostics.HasError())
+		assert.Contains(t, resp.Diagnostics[0].Detail(), "cannot be null")
 	})
 }
 
@@ -595,6 +613,8 @@ resource "terrifi_firewall_policy" "test" {
 			{Config: config(`    ports = ["80", "443"]`), ExpectError: regexp.MustCompile(`Set port_matching_type to SPECIFIC`)},
 			{Config: config(`    port_matching_type = "ANY"
     ports              = ["80", "443"]`), ExpectError: regexp.MustCompile(`Set port_matching_type to SPECIFIC`)},
+			{Config: config(`    port_matching_type = "SPECIFIC"
+    ports              = []`), ExpectError: regexp.MustCompile(`must hold at least one port`)},
 		},
 	})
 }
