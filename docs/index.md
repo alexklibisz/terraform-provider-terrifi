@@ -9,7 +9,7 @@ description: |-
 
 Terrifi is a Terraform provider and CLI for managing Ubiquiti UniFi network infrastructure. The provider communicates with the UniFi API to create, read, update, and delete network configuration such as DNS records, networks, WLANs, firewall zones, firewall policies, and client devices. The CLI provides tools for importing existing infrastructure into Terraform, verifying controller connectivity, and browsing the device fingerprint database.
 
-Acceptance tests run against two targets: Simulated (UniFi OS Server on a disposable GitHub-hosted runner) and Hardware-in-the-loop (a controller connected to UniFi hardware). Each resource and data-source page documents its [validation coverage](guides/validation-coverage.md) separately for these two targets.
+Acceptance tests run against two targets: Simulated (UniFi OS Server on a disposable GitHub-hosted runner, [pinned versions](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/testing/simulated/versions.json)) and Hardware-in-the-loop (a controller connected to UniFi hardware). Each resource and data-source page documents its [validation coverage](guides/validation-coverage.md) separately for these two targets.
 
 ## Example Usage
 
