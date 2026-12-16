@@ -34,10 +34,19 @@ func ClientDeviceBlocks(clients []unifi.Client, overrides map[string]int64) []Re
 			// Only emit network_id when network_override_id is not providing the network context.
 			hasNetworkOverride := c.VirtualNetworkOverrideEnabled != nil && *c.VirtualNetworkOverrideEnabled && c.VirtualNetworkOverrideID != ""
 			if !hasNetworkOverride {
+				// A reservation the controller stores without network_id resolves
+				// its network from the client's connection history. Emitting that
+				// value keeps a generated configuration zero-diff, but it is an
+				// inference rather than a controller-reported reservation network,
+				// so say so where an operator reads it.
+				comment := "TODO: find and reference corresponding terrifi_network resource"
+				if c.NetworkID == "" && c.ReservationNetworkID() != "" {
+					comment += ", inferred from the client's last connection, confirm it matches the subnet of fixed_ip"
+				}
 				block.Attributes = append(block.Attributes, Attr{
 					Key:     "network_id",
 					Value:   HCLString(c.ReservationNetworkID()),
-					Comment: "TODO: find and reference corresponding terrifi_network resource",
+					Comment: comment,
 				})
 			}
 		}

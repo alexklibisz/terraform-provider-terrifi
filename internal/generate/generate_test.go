@@ -904,8 +904,19 @@ func TestClientDeviceBlocks_reservationNetworkFallback(t *testing.T) {
 	blocks := ClientDeviceBlocks(clients, nil)
 	require.Len(t, blocks, 4)
 
+	comments := map[string]string{}
+	for _, a := range blocks[0].Attributes {
+		comments[a.Key] = a.Comment
+	}
 	assert.Equal(t, `"seen"`, attrMapFromBlock(blocks[0])["network_id"], "a reservation without network_id uses the last connection network")
+	assert.Contains(t, comments["network_id"], "inferred from the client's last connection", "generated output must mark an inferred network as such")
+	assert.NotContains(t, attrMapFromBlock(blocks[0])["network_id"], "explicit")
 	assert.Equal(t, `"explicit"`, attrMapFromBlock(blocks[1])["network_id"], "an explicit network_id wins")
+	for _, a := range blocks[1].Attributes {
+		if a.Key == "network_id" {
+			assert.NotContains(t, a.Comment, "inferred", "an explicit network_id is not an inference")
+		}
+	}
 	_, hasNetworkID := attrMapFromBlock(blocks[2])["network_id"]
 	assert.False(t, hasNetworkID, "a network override provides the network context")
 	for _, key := range []string{"network_id", "fixed_ip"} {
