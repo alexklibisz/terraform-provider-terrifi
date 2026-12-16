@@ -518,7 +518,7 @@ resource "terrifi_device" "test" {
 				ImportState:             true,
 				ImportStateId:           dev.MAC,
 				ImportStateVerify:       true,
-				ImportStateVerifyIgnore: []string{"name", "led_enabled", "led_color", "led_brightness", "outdoor_mode_override", "locked", "disabled", "snmp_contact", "snmp_location", "volume", "state"},
+				ImportStateVerifyIgnore: []string{"led_enabled", "led_color", "led_brightness", "outdoor_mode_override", "snmp_contact", "snmp_location", "volume", "config_network", "state"},
 			},
 			// Import by site:mac.
 			{
@@ -526,7 +526,7 @@ resource "terrifi_device" "test" {
 				ImportState:             true,
 				ImportStateId:           "default:" + dev.MAC,
 				ImportStateVerify:       true,
-				ImportStateVerifyIgnore: []string{"name", "led_enabled", "led_color", "led_brightness", "outdoor_mode_override", "locked", "disabled", "snmp_contact", "snmp_location", "volume", "state"},
+				ImportStateVerifyIgnore: []string{"led_enabled", "led_color", "led_brightness", "outdoor_mode_override", "snmp_contact", "snmp_location", "volume", "config_network", "state"},
 			},
 		},
 	})
@@ -745,7 +745,7 @@ resource "terrifi_device" "test" {
 				ImportState:             true,
 				ImportStateId:           dev.MAC,
 				ImportStateVerify:       true,
-				ImportStateVerifyIgnore: []string{"name", "led_enabled", "led_color", "led_brightness", "outdoor_mode_override", "locked", "disabled", "snmp_contact", "snmp_location", "volume", "state"},
+				ImportStateVerifyIgnore: []string{"led_enabled", "led_color", "led_brightness", "outdoor_mode_override", "snmp_contact", "snmp_location", "volume", "config_network", "state"},
 			},
 			// Apply same config after import — must succeed with no errors.
 			{Config: config},
@@ -1425,12 +1425,12 @@ resource "terrifi_device" "test" {
 				ResourceName:  "terrifi_device.test",
 				ImportState:   true,
 				ImportStateId: ap.MAC,
-				// Radio blocks aren't preserved across import (import can't know
-				// which fields the user configured), so ignore them here.
+				// Import reads every controller setting the configuration omits, but
+				// leaves radio blocks unmanaged because generate-imports omits them.
 				ImportStateVerifyIgnore: []string{
-					"name", "led_enabled", "led_color", "led_brightness",
-					"outdoor_mode_override", "locked", "disabled",
-					"snmp_contact", "snmp_location", "volume",
+					"led_enabled", "led_color", "led_brightness",
+					"outdoor_mode_override", "snmp_contact", "snmp_location",
+					"volume", "config_network", "state",
 					"radio_24", "radio_5", "radio_6",
 				},
 			},

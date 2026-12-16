@@ -227,10 +227,14 @@ The current Simulated target exposes no adopted devices or usable switch ports, 
 | `radio_6.transmit_power` | Set custom transmit power | ◻️ | ❌ |
 | `radio_6.min_rssi_enabled` | Enable the minimum RSSI threshold | ◻️ | ❌ |
 | `radio_6.min_rssi` | Set the minimum RSSI threshold | ◻️ | ❌ |
+| Import | Plan no changes with the `generate-imports` configuration, by `mac` and `site:mac` | ◻️ | ✅ |
+| Import | Show the imported `name` as the prior value of a rename | ◻️ | ✅ |
 
 The suite uses adopted hardware on the Hardware-in-the-loop target. Radio tests require an adopted AP, and multi-radio tests skip if it has fewer than two radios. ⚠️ Static management tests are opt-in: they require `TERRIFI_ACC_DEVICE_STATIC_IP`, `TERRIFI_ACC_DEVICE_STATIC_NETMASK`, and `TERRIFI_ACC_DEVICE_STATIC_GATEWAY`; the standard HIL workflow does not configure these variables.
 
-Evidence: [device_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/device_resource_test.go).
+`TestDeviceImportReadsControllerSettings` is a unit test of the import path against a fake API, and checks that the imported settings match the attributes `generate-imports` writes.
+
+Evidence: [device_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/device_resource_test.go), [device_import_plan_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/device_import_plan_test.go), and [device_resource_import_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/device_resource_import_test.go).
 
 ## Import
 
@@ -251,6 +255,16 @@ You can also use the [Terrifi CLI](../index.md#cli) to generate import blocks fo
 ```shell
 terrifi generate-imports terrifi_device
 ```
+
+### Import behavior
+
+Import reads the device's current name, LED, outdoor mode, lock, disabled, SNMP, volume, and `config_network` settings from the controller.
+The first plan after import with the `generate-imports` configuration therefore shows no changes, and a changed setting shows the controller's value as its prior value.
+A `config_network` with `type = "dhcp"` is imported with only its `type`.
+Radio blocks are not imported; add a radio block to the configuration to manage that radio's settings.
+Review the first plan before applying a hand-written configuration.
+Omitting `name` can clear the device name on update, and `locked` and `disabled` default to `false`.
+Keep the generated values if you want to retain those settings.
 
 ## Additional Notes
 

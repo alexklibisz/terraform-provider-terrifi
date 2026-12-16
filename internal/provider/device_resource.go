@@ -443,7 +443,11 @@ func (r *deviceResource) Read(
 	}
 
 	r.apiToModel(device, &state, site)
-	r.preserveNullOptionals(&prior, &state)
+	if importedDeviceState(&prior) {
+		normalizeImportedDevice(&state)
+	} else {
+		r.preserveNullOptionals(&prior, &state)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -538,6 +542,32 @@ func (r *deviceResource) ImportState(
 // ---------------------------------------------------------------------------
 // Helper methods
 // ---------------------------------------------------------------------------
+
+// importedDeviceState reports whether the state was produced by ImportState
+// and has not been read yet. ImportState sets only the identifiers, while
+// Create, Update, and Read always set the computed adopted attribute.
+func importedDeviceState(m *deviceResourceModel) bool {
+	return m.Adopted.IsNull()
+}
+
+// normalizeImportedDevice keeps the controller settings that generate-imports
+// writes, so the first plan after import with that configuration is empty and
+// a changed setting shows its prior value (#265). Radio settings are not
+// generated and stay unmanaged. DHCP management networks keep only the type,
+// because the controller may retain stale addressing from a static setup.
+func normalizeImportedDevice(m *deviceResourceModel) {
+	m.Radio24, m.Radio5, m.Radio6 = nil, nil, nil
+	if cn := m.ConfigNetwork; cn != nil && cn.Type.ValueString() != "static" {
+		m.ConfigNetwork = &deviceConfigNetworkModel{
+			Type:    cn.Type,
+			IP:      types.StringNull(),
+			Netmask: types.StringNull(),
+			Gateway: types.StringNull(),
+			DNS1:    types.StringNull(),
+			DNS2:    types.StringNull(),
+		}
+	}
+}
 
 // preserveNullOptionals ensures optional fields the user didn't configure stay
 // null in the state, even if the API returned values for them. This prevents
