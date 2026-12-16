@@ -841,14 +841,16 @@ func TestWLANBlocks(t *testing.T) {
 	// wifi_band "both" is default, should not appear
 	_, hasBand := attrs2["wifi_band"]
 	assert.False(t, hasBand)
-	// Advanced settings are emitted only when they are enabled, so an imported
-	// WLAN keeps the controller's value for the ones that are false or absent.
+	// Advanced settings are emitted with the controller's value, including
+	// false, because they have no provider default and omitting false would
+	// let a recreated WLAN take the controller's default instead.
 	assert.Equal(t, "true", attrs2["l2_isolation"])
+	assert.Equal(t, "false", attrs2["multicast_enhance"])
 	assert.Equal(t, "true", attrs2["proxy_arp"])
 	assert.Equal(t, "true", attrs2["uapsd"])
-	for _, absent := range []string{"multicast_enhance", "bss_transition", "fast_roaming"} {
+	for _, absent := range []string{"bss_transition", "fast_roaming"} {
 		_, has := attrs2[absent]
-		assert.False(t, has, "%s must not be emitted when it is not enabled", absent)
+		assert.False(t, has, "%s must not be emitted when the controller does not report it", absent)
 	}
 	_, hasIsolation := attrs["l2_isolation"]
 	assert.False(t, hasIsolation, "a nil setting must not be emitted")
