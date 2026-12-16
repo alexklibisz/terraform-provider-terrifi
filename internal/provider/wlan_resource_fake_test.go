@@ -117,15 +117,15 @@ func TestWLANAdvancedSettingsAPIToModel(t *testing.T) {
 		assert.Equal(t, types.BoolValue(false), m.FastRoaming)
 	})
 
-	t.Run("settings the controller does not return are null", func(t *testing.T) {
+	t.Run("settings the controller does not return read as false", func(t *testing.T) {
 		var m wlanResourceModel
 		r.apiToModel(&unifi.WLAN{}, &m, "default")
-		assert.True(t, m.L2Isolation.IsNull())
-		assert.True(t, m.MulticastEnhance.IsNull())
-		assert.True(t, m.ProxyARP.IsNull())
-		assert.True(t, m.BSSTransition.IsNull())
-		assert.True(t, m.UAPSD.IsNull())
-		assert.True(t, m.FastRoaming.IsNull())
+		assert.Equal(t, types.BoolValue(false), m.L2Isolation)
+		assert.Equal(t, types.BoolValue(false), m.MulticastEnhance)
+		assert.Equal(t, types.BoolValue(false), m.ProxyARP)
+		assert.Equal(t, types.BoolValue(false), m.BSSTransition)
+		assert.Equal(t, types.BoolValue(false), m.UAPSD)
+		assert.Equal(t, types.BoolValue(false), m.FastRoaming)
 	})
 }
 
@@ -424,7 +424,8 @@ func TestWLANResourceAdvancedSettings_Lifecycle(t *testing.T) {
 	}
 }
 
-// A controller that does not report a setting yields null rather than a guess.
+// A controller that does not report a setting reads as false, which is what an
+// absent key means, and keeps the plan stable after the first apply.
 func TestWLANResourceAdvancedSettings_ImportWithoutControllerValues(t *testing.T) {
 	_, r := newFakeWLANController(t, map[string]any{})
 	created := runWLANCreate(t, r, wlanPlanModel("absent"))
@@ -433,6 +434,6 @@ func TestWLANResourceAdvancedSettings_ImportWithoutControllerValues(t *testing.T
 		"l2_isolation": imported.L2Isolation, "multicast_enhance": imported.MulticastEnhance, "proxy_arp": imported.ProxyARP,
 		"bss_transition": imported.BSSTransition, "uapsd": imported.UAPSD, "fast_roaming": imported.FastRoaming,
 	} {
-		assert.True(t, v.IsNull(), name)
+		assert.Equal(t, types.BoolValue(false), v, name)
 	}
 }

@@ -81,7 +81,7 @@ resource "terrifi_wlan" "maintenance" {
 
 `l2_isolation`, `multicast_enhance`, `proxy_arp`, `bss_transition`, `uapsd` and `fast_roaming` are the advanced client and roaming settings. Unlike the other booleans on this resource they have no provider default: where one is written, Terraform sends it on every create and update and so keeps it at that value; where one is omitted, the controller's value is used on create and left alone on update.
 
-That is deliberate for `bss_transition`, `uapsd` and `fast_roaming`, whose controller defaults depend on the access point and its model, so there is no safe value for the provider to assume.
+That is deliberate for `bss_transition`, `uapsd` and `fast_roaming`, whose controller defaults depend on the access point and its model, so there is no safe value for the provider to assume. A setting the controller does not report reads as `false`, which is what an absent key means for these fields.
 
 ```terraform
 resource "terrifi_wlan" "iot" {

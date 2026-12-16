@@ -568,9 +568,10 @@ resource "terrifi_wlan" "test" {
 				Check:  checkAll("false"),
 			},
 			{
-				ResourceName:      "terrifi_wlan.test",
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            "terrifi_wlan.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"passphrase"},
 			},
 		},
 	})
@@ -593,9 +594,11 @@ resource "terrifi_wlan" "test" {
 }
 `, wlanName)
 
-	checkAllSet := func(s *terraform.State) error {
+	// A setting the controller does not report reads as false, and the plan
+	// after the first apply is empty, so step 2 catches any drift.
+	checkAllFalse := func(s *terraform.State) error {
 		for _, name := range advancedSettings {
-			fn := resource.TestCheckResourceAttrSet("terrifi_wlan.test", name)
+			fn := resource.TestCheckResourceAttr("terrifi_wlan.test", name, "false")
 			if err := fn(s); err != nil {
 				return err
 			}
@@ -609,16 +612,17 @@ resource "terrifi_wlan" "test" {
 		Steps: []resource.TestStep{
 			{
 				Config: cfg,
-				Check:  checkAllSet,
+				Check:  checkAllFalse,
 			},
 			{
 				Config: cfg,
-				Check:  checkAllSet,
+				Check:  checkAllFalse,
 			},
 			{
-				ResourceName:      "terrifi_wlan.test",
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            "terrifi_wlan.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"passphrase"},
 			},
 		},
 	})

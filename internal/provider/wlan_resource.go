@@ -11,7 +11,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -198,7 +197,7 @@ func (r *wlanResource) Schema(
 					"Omitted, the controller's value is used on create and kept on update.",
 				Optional:      true,
 				Computed:      true,
-				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.Bool{keepControllerBool{}},
 			},
 
 			"multicast_enhance": schema.BoolAttribute{
@@ -206,7 +205,7 @@ func (r *wlanResource) Schema(
 					"multicast as unicast to clients). Omitted, the controller's value is used on create and kept on update.",
 				Optional:      true,
 				Computed:      true,
-				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.Bool{keepControllerBool{}},
 			},
 
 			"proxy_arp": schema.BoolAttribute{
@@ -214,7 +213,7 @@ func (r *wlanResource) Schema(
 					"Omitted, the controller's value is used on create and kept on update.",
 				Optional:      true,
 				Computed:      true,
-				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.Bool{keepControllerBool{}},
 			},
 
 			"bss_transition": schema.BoolAttribute{
@@ -222,7 +221,7 @@ func (r *wlanResource) Schema(
 					"between access points. Omitted, the controller's value is used on create and kept on update.",
 				Optional:      true,
 				Computed:      true,
-				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.Bool{keepControllerBool{}},
 			},
 
 			"uapsd": schema.BoolAttribute{
@@ -230,7 +229,7 @@ func (r *wlanResource) Schema(
 					"battery-powered clients. Omitted, the controller's value is used on create and kept on update.",
 				Optional:      true,
 				Computed:      true,
-				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.Bool{keepControllerBool{}},
 			},
 
 			"fast_roaming": schema.BoolAttribute{
@@ -238,7 +237,7 @@ func (r *wlanResource) Schema(
 					"Omitted, the controller's value is used on create and kept on update.",
 				Optional:      true,
 				Computed:      true,
-				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.Bool{keepControllerBool{}},
 			},
 		},
 	}
@@ -636,20 +635,22 @@ func (r *wlanResource) apiToModel(wlan *unifi.WLAN, m *wlanResourceModel, site s
 
 	m.OptimizeIoTConnectivity = types.BoolValue(wlan.OptimizeIotWifiConnectivity)
 
-	// A controller that does not report a setting leaves it null rather than
-	// guessing a value.
-	m.L2Isolation = optionalBoolValue(wlan.L2Isolation)
-	m.MulticastEnhance = optionalBoolValue(wlan.MulticastEnhanceEnabled)
-	m.ProxyARP = optionalBoolValue(wlan.ProxyArp)
-	m.BSSTransition = optionalBoolValue(wlan.BssTransition)
-	m.UAPSD = optionalBoolValue(wlan.UapsdEnabled)
-	m.FastRoaming = optionalBoolValue(wlan.FastRoamingEnabled)
+	// A setting the controller does not report reads as false, so that an
+	// omitted attribute stops being planned as unknown after the first apply.
+	m.L2Isolation = controllerBool(wlan.L2Isolation)
+	m.MulticastEnhance = controllerBool(wlan.MulticastEnhanceEnabled)
+	m.ProxyARP = controllerBool(wlan.ProxyArp)
+	m.BSSTransition = controllerBool(wlan.BssTransition)
+	m.UAPSD = controllerBool(wlan.UapsdEnabled)
+	m.FastRoaming = controllerBool(wlan.FastRoamingEnabled)
 }
 
-// optionalBoolValue converts an optional API field to a nullable attribute.
-func optionalBoolValue(p *bool) types.Bool {
+// controllerBool converts an optional API field to an attribute. A setting the
+// controller does not report reads as false rather than null: a null state
+// would be planned as unknown on every plan, which never converges.
+func controllerBool(p *bool) types.Bool {
 	if p == nil {
-		return types.BoolNull()
+		return types.BoolValue(false)
 	}
 	return types.BoolValue(*p)
 }
