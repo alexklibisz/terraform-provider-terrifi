@@ -36,7 +36,7 @@ func ClientDeviceBlocks(clients []unifi.Client, overrides map[string]int64) []Re
 			if !hasNetworkOverride {
 				block.Attributes = append(block.Attributes, Attr{
 					Key:     "network_id",
-					Value:   HCLString(c.NetworkID),
+					Value:   HCLString(c.ReservationNetworkID()),
 					Comment: "TODO: find and reference corresponding terrifi_network resource",
 				})
 			}

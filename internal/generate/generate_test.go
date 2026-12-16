@@ -891,3 +891,25 @@ func nestedAttrMap(nb NestedBlock) map[string]string {
 	}
 	return m
 }
+
+func TestClientDeviceBlocks_reservationNetworkFallback(t *testing.T) {
+	overrideEnabled := true
+	clients := []unifi.Client{
+		{ID: "id1", MAC: "aa:bb:cc:dd:ee:01", UseFixedIP: true, FixedIP: "192.168.1.101", LastConnectionNetworkID: "seen"},
+		{ID: "id2", MAC: "aa:bb:cc:dd:ee:02", UseFixedIP: true, FixedIP: "192.168.1.102", NetworkID: "explicit", LastConnectionNetworkID: "seen"},
+		{ID: "id3", MAC: "aa:bb:cc:dd:ee:03", UseFixedIP: true, FixedIP: "192.168.1.103", LastConnectionNetworkID: "override", VirtualNetworkOverrideEnabled: &overrideEnabled, VirtualNetworkOverrideID: "override"},
+		{ID: "id4", MAC: "aa:bb:cc:dd:ee:04", LastConnectionNetworkID: "seen"},
+	}
+
+	blocks := ClientDeviceBlocks(clients, nil)
+	require.Len(t, blocks, 4)
+
+	assert.Equal(t, `"seen"`, attrMapFromBlock(blocks[0])["network_id"], "a reservation without network_id uses the last connection network")
+	assert.Equal(t, `"explicit"`, attrMapFromBlock(blocks[1])["network_id"], "an explicit network_id wins")
+	_, hasNetworkID := attrMapFromBlock(blocks[2])["network_id"]
+	assert.False(t, hasNetworkID, "a network override provides the network context")
+	for _, key := range []string{"network_id", "fixed_ip"} {
+		_, ok := attrMapFromBlock(blocks[3])[key]
+		assert.False(t, ok, "%s must not be generated without a reservation", key)
+	}
+}

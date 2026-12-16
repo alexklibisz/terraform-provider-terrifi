@@ -159,6 +159,7 @@ resource "terrifi_client_device" "blocked" {
 | `fixed_ip` | Assign a DHCP reservation | ✅ | ✅ |
 | `fixed_ip` | Remove the reservation | ✅ | ✅ |
 | `network_id` | Select the reservation network | ✅ | ✅ |
+| `network_id` | Import a reservation that has no network ID | ❌ | ❌ |
 | `network_override_id` | Assign a network override | ✅ | ✅ |
 | `local_dns_record` | Set a local hostname | ✅ | ✅ |
 | `local_dns_record` | Remove the hostname | ✅ | ✅ |
@@ -207,6 +208,9 @@ MAC addresses are matched case-insensitively.
 The client must already exist on the controller in the selected site.
 The first read resolves the MAC to the controller's internal ID, which is stored in Terraform state and used for subsequent operations.
 DHCP reservation network IDs and group memberships are populated from the controller response during import.
+Reservations created in the UniFi UI may have no `network_id`, because the controller infers the DHCP scope from the fixed IP.
+For such a reservation, Terrifi reads `network_id` from the network the client last connected to, so a configuration that names that network shows no changes after import.
+Terrifi does not use this fallback for clients with a network override, and does not write the inferred network to the controller during import or refresh.
 Some controller versions omit group membership from client responses; keep `client_group_ids` in the resource configuration and apply it after import when necessary.
 The CLI generates imports using internal IDs.
 
