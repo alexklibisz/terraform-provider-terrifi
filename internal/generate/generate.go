@@ -37,7 +37,15 @@ type ResourceBlock struct {
 // HCL formatting helpers
 
 func HCLString(s string) string {
-	return fmt.Sprintf("%q", s)
+	return fmt.Sprintf("%q", escapeHCLTemplateMarkers(s))
+}
+
+// escapeHCLTemplateMarkers doubles the ${ and %{ sequences that HCL would
+// otherwise treat as interpolation or directive markers, so a controller value
+// like "Guest ${1+1}" round-trips as that literal name.
+func escapeHCLTemplateMarkers(s string) string {
+	s = strings.ReplaceAll(s, "${", "$${")
+	return strings.ReplaceAll(s, "%{", "%%{")
 }
 
 func HCLBool(b bool) string {
@@ -57,7 +65,7 @@ func HCLStringList(vals []string) string {
 	}
 	quoted := make([]string, len(vals))
 	for i, v := range vals {
-		quoted[i] = fmt.Sprintf("%q", v)
+		quoted[i] = fmt.Sprintf("%q", escapeHCLTemplateMarkers(v))
 	}
 	return fmt.Sprintf("[%s]", strings.Join(quoted, ", "))
 }
@@ -85,16 +93,26 @@ func ToTerraformName(name string) string {
 	return s
 }
 
-// DeduplicateNames takes a slice of ResourceBlocks and appends _2, _3, etc.
-// to any duplicate ResourceNames.
+// DeduplicateNames makes every ResourceName unique by appending _2, _3, etc.
+// The suffix advances past names that later blocks already use, so a
+// controller name that normalizes to an existing suffixed name cannot collide
+// with the generated one.
 func DeduplicateNames(blocks []ResourceBlock) {
-	seen := make(map[string]int)
+	// Reserve every base name so a suffix generated for one duplicate never
+	// shadows a name another block already uses.
+	reserved := make(map[string]bool, len(blocks))
+	for _, b := range blocks {
+		reserved[b.ResourceName] = true
+	}
+	used := make(map[string]bool, len(blocks))
 	for i := range blocks {
 		name := blocks[i].ResourceName
-		seen[name]++
-		if seen[name] > 1 {
-			blocks[i].ResourceName = fmt.Sprintf("%s_%d", name, seen[name])
+		candidate := name
+		for suffix := 2; used[candidate] || (candidate != name && reserved[candidate]); suffix++ {
+			candidate = fmt.Sprintf("%s_%d", name, suffix)
 		}
+		blocks[i].ResourceName = candidate
+		used[candidate] = true
 	}
 }
 

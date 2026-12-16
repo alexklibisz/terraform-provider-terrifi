@@ -71,6 +71,11 @@ func NetworkBlocks(networks []unifi.Network) []ResourceBlock {
 				if len(dnsServers) > 0 {
 					block.Attributes = append(block.Attributes, Attr{Key: "dhcp_dns", Value: HCLStringList(dnsServers)})
 				}
+			} else if n.DHCPDLeaseTime != nil && *n.DHCPDLeaseTime != 86400 {
+				// A disabled DHCP server still stores a lease time. Emit it so the
+				// schema default (86400) does not plan a change over the stored
+				// value on an imported network.
+				block.Attributes = append(block.Attributes, Attr{Key: "dhcp_lease", Value: HCLInt64(*n.DHCPDLeaseTime)})
 			}
 			if !n.InternetAccessEnabled {
 				block.Attributes = append(block.Attributes, Attr{Key: "internet_access_enabled", Value: HCLBool(false)})
