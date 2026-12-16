@@ -101,7 +101,7 @@ task test:unit -- -run TestCheckV1Meta
 ```
 
 **CI - Simulated** runs the provider acceptance suite on a fresh GitHub-hosted Ubuntu 24.04 VM.
-`testing/simulated/simulated.py` verifies and installs UniFi OS Server, then installs the pinned Network and Matter Controller packages inside the vendor's Podman container. The versions and SHA-256 checksums live in `testing/simulated/versions.json`.
+`testing/simulated/simulated.py` verifies and installs UniFi OS Server, then installs the pinned Network and Matter Controller packages inside the vendor's Podman container. The versions and SHA-256 checksums live in [`testing/simulated/versions.json`](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/testing/simulated/versions.json). Keep test versions there, not in workflow labels or documentation.
 The installer creates a local owner, generates a job-only API key, and checks the default site through the same proxy used by the provider before `task test:acc:uos` runs.
 The runner and its controller are discarded together. No HIL credentials or UI account are needed.
 

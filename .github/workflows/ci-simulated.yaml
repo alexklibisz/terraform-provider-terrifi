@@ -147,11 +147,11 @@ jobs:
       - name: Test installer
         timeout-minutes: 1
         run: python3 -B -m unittest discover -s testing/simulated
-      - name: Install UniFi OS Server and Network 11
+      - name: Install UniFi OS Server and pinned Network packages
         id: controller
         timeout-minutes: 10
         run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_OUTPUT python3 -I -u testing/simulated/simulated.py
-      - name: Acceptance tests (Network 11)
+      - name: Acceptance tests (simulated)
         timeout-minutes: 20
         env:
           TEST_FILTER: ${{ inputs.test_filter || '^TestAcc' }}

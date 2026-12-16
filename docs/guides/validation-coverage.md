@@ -14,6 +14,8 @@ Each resource and data-source page includes a **Validation coverage** table imme
 | Simulated | UniFi OS Server on a disposable GitHub-hosted runner, run by `task test:acc:uos` in CI. |
 | Hardware-in-the-loop | The HIL UniFi OS Server connected to real UniFi devices, run by `task test:acc:hardware`. |
 
+**Which Network version was tested?** In the [simulated CI manifest](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/testing/simulated/versions.json), read the `version` of the `debs` entry with `product: "unifi"`. `os_server.baseline_network` is the version bundled with the installer, before the upgrade. For a past run, read the manifest at the tested commit rather than `main`. The hardware controller is managed separately and may run a different version.
+
 A ✅ means the acceptance suite covers applying or reading that setting on the named target. Controller readback and Terraform lifecycle assertions are sufficient for this coverage; observing a physical effect is not required.
 
 | Symbol | Meaning |
@@ -44,7 +46,7 @@ Tests check saved controller configuration and Terraform behavior such as update
 
 Zone-based firewall, WLAN and client-group configuration tests run on both targets. Device, device-port and device data-source tests need adopted devices or suitable APs. The simulated console has none, so those tests skip and are marked ◻️. Model limitations also matter: custom-profile assignment tests skip on the Hardware-in-the-loop target's USW Flex Mini, while profile CRUD and inline VLAN tests run there.
 
-The [Network 11 simulated CI run](https://github.com/alexklibisz/terraform-provider-terrifi/actions/runs/49647456131) records the firewall tests and missing-device skips.
+This [simulated CI run](https://github.com/alexklibisz/terraform-provider-terrifi/actions/runs/49647456131) records the firewall tests and missing-device skips.
 
 A skipped test provides no validation for that run. Optional tests that require additional environment variables are marked ⚠️. Each page explains relevant skips and conditions.
 

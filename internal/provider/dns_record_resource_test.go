@@ -25,7 +25,7 @@ func randomSuffix() string {
 // ---------------------------------------------------------------------------
 
 // TestDNSRecordModelToAPI verifies that our Terraform model converts to the
-// correct go-unifi API struct. This is where field mapping bugs hide — e.g.,
+// correct UniFi API struct. This is where field mapping bugs hide — e.g.,
 // model.Name maps to API Key (not Name), model.TTL maps to API Ttl (not TTL).
 func TestDNSRecordModelToAPI(t *testing.T) {
 	r := &dnsRecordResource{}

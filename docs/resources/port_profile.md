@@ -170,7 +170,6 @@ See [validation coverage](../guides/validation-coverage.md) for definitions and 
 
 Both targets cover imports, defaults, values computed by other resources, and preservation of unmanaged fields.
 Drift-repair tests cover STP, BPDU guard, non-STP loop protection, EEE, flow control, PTP, link debounce, and broadcast storm control.
-Simulation tests use Network 10.6.106.
 
 Evidence: [device_ports_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/device_ports_resource_test.go), [port_profile_advanced_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/port_profile_advanced_test.go) and [port_profile_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/port_profile_resource_test.go).
 
