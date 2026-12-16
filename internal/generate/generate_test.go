@@ -891,3 +891,44 @@ func nestedAttrMap(nb NestedBlock) map[string]string {
 	}
 	return m
 }
+
+// TestNetworkBlocks_guest emits guest networks with their subnet and DHCP
+// settings, like corporate networks.
+func TestNetworkBlocks_guest(t *testing.T) {
+	name := "Guests"
+	vlan := int64(70)
+	subnet := "192.168.70.1/24"
+	start := "192.168.70.6"
+	stop := "192.168.70.254"
+	lease := int64(3600)
+
+	blocks := NetworkBlocks([]unifi.Network{{
+		ID:                    "guest1",
+		Purpose:               "guest",
+		Name:                  &name,
+		VLAN:                  &vlan,
+		IPSubnet:              &subnet,
+		DHCPDEnabled:          true,
+		DHCPDStart:            &start,
+		DHCPDStop:             &stop,
+		DHCPDLeaseTime:        &lease,
+		DHCPDDNS1:             "1.1.1.1",
+		InternetAccessEnabled: false,
+	}})
+	require.Len(t, blocks, 1)
+
+	b := blocks[0]
+	assert.Equal(t, "terrifi_network", b.ResourceType)
+	assert.Equal(t, "guests", b.ResourceName)
+	assert.Equal(t, "guest1", b.ImportID)
+	attrs := attrMapFromBlock(b)
+	assert.Equal(t, `"guest"`, attrs["purpose"])
+	assert.Equal(t, "70", attrs["vlan_id"])
+	assert.Equal(t, `"192.168.70.1/24"`, attrs["subnet"])
+	assert.Equal(t, "true", attrs["dhcp_enabled"])
+	assert.Equal(t, `"192.168.70.6"`, attrs["dhcp_start"])
+	assert.Equal(t, `"192.168.70.254"`, attrs["dhcp_stop"])
+	assert.Equal(t, "3600", attrs["dhcp_lease"])
+	assert.Equal(t, `["1.1.1.1"]`, attrs["dhcp_dns"])
+	assert.Equal(t, "false", attrs["internet_access_enabled"])
+}

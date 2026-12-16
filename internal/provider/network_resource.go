@@ -101,13 +101,13 @@ func (r *networkResource) Schema(
 			},
 
 			"purpose": schema.StringAttribute{
-				MarkdownDescription: "The purpose of the network. One of: `corporate`, `vlan-only`.",
+				MarkdownDescription: "The purpose of the network. One of: `corporate`, `guest`, `vlan-only`. `corporate` and `guest` networks carry a subnet and DHCP settings; `vlan-only` networks carry no IP configuration.",
 				Required:            true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
 				Validators: []validator.String{
-					stringvalidator.OneOf("corporate", "vlan-only"),
+					stringvalidator.OneOf("corporate", "guest", "vlan-only"),
 				},
 			},
 
@@ -426,8 +426,9 @@ func (r *networkResource) managedFields(ctx context.Context, m *networkResourceM
 		f["networkgroup"] = m.NetworkGroup.ValueString()
 	}
 
-	// Subnet and DHCP only apply to corporate networks, as in modelToAPI.
-	if m.Purpose.ValueString() != "corporate" {
+	// Subnet and DHCP only apply to networks with IP configuration, as in
+	// modelToAPI.
+	if !networkHasIPConfig(m.Purpose.ValueString()) {
 		return f
 	}
 	f["setting_preference"] = "manual"
@@ -488,8 +489,9 @@ func (r *networkResource) modelToAPI(ctx context.Context, m *networkResourceMode
 	}
 
 	// Subnet, DHCP, and the setting_preference workaround only apply to
-	// corporate networks. vlan-only networks carry no IP configuration.
-	if m.Purpose.ValueString() == "corporate" {
+	// corporate and guest networks. vlan-only networks carry no IP
+	// configuration.
+	if networkHasIPConfig(m.Purpose.ValueString()) {
 		manual := "manual"
 		net.SettingPreference = &manual
 
@@ -573,9 +575,9 @@ func (r *networkResource) apiToModel(ctx context.Context, net *unifi.Network, m 
 	}
 
 	// Subnet, DHCP, and internet_access_enabled are only meaningful for
-	// corporate networks. Null them out for vlan-only so the state matches
-	// what ModifyPlan produces and there is no perpetual diff.
-	if net.Purpose == "corporate" {
+	// corporate and guest networks. Null them out for vlan-only so the state
+	// matches what ModifyPlan produces and there is no perpetual diff.
+	if networkHasIPConfig(net.Purpose) {
 		if net.IPSubnet != nil && *net.IPSubnet != "" {
 			m.Subnet = types.StringPointerValue(net.IPSubnet)
 		} else {
@@ -645,6 +647,13 @@ func (r *networkResource) apiToModel(ctx context.Context, net *unifi.Network, m 
 		// perpetual diff after import or refresh.
 		m.InternetAccessEnabled = types.BoolValue(false)
 	}
+}
+
+// networkHasIPConfig reports whether networks with the given purpose carry a
+// subnet, DHCP, and internet access settings. Guest networks are configured
+// like corporate networks; vlan-only networks carry no IP configuration.
+func networkHasIPConfig(purpose string) bool {
+	return purpose == "corporate" || purpose == "guest"
 }
 
 func toAttrValues(vals []types.String) []attr.Value {

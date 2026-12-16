@@ -7,7 +7,8 @@ description: |-
 
 # terrifi_network (Resource)
 
-Manages a network on the UniFi controller. Supports `corporate` networks with VLAN configuration and DHCP settings, and `vlan-only` networks that carry no IP configuration.
+Manages a network on the UniFi controller.
+Supports `corporate` and `guest` networks with VLAN configuration and DHCP settings, and `vlan-only` networks that carry no IP configuration.
 
 ## Example Usage
 
@@ -29,6 +30,23 @@ resource "terrifi_network" "iot" {
 }
 ```
 
+### Guest network
+
+Guest networks accept the same subnet and DHCP settings as corporate networks.
+
+```terraform
+resource "terrifi_network" "guest" {
+  name         = "Guest"
+  purpose      = "guest"
+  vlan_id      = 70
+  subnet       = "192.168.70.1/24"
+  dhcp_enabled = true
+  dhcp_start   = "192.168.70.6"
+  dhcp_stop    = "192.168.70.254"
+  dhcp_dns     = ["1.1.1.1", "9.9.9.9"]
+}
+```
+
 ### VLAN-only network
 
 ```terraform
@@ -42,7 +60,7 @@ resource "terrifi_network" "cameras" {
 ## Update behavior
 
 Updates preserve controller settings this resource does not manage, including mDNS, IGMP snooping, domain names, DHCP relay, IPv6 configuration, and whether the network is enabled.
-Corporate network updates select manual settings mode so the controller does not recompute managed DHCP settings.
+Corporate and guest network updates select manual settings mode so the controller does not recompute managed DHCP settings.
 Attributes with schema defaults, such as `dhcp_enabled`, continue to use those defaults when omitted.
 
 Shortening `dhcp_dns` clears the removed entries.
@@ -54,7 +72,7 @@ Omitting `dhcp_dns` leaves it computed from the controller; omission does not cl
 ### Required
 
 - `name` (String) — The name of the network.
-- `purpose` (String) — The purpose of the network. One of: `corporate`, `vlan-only`.
+- `purpose` (String) — The purpose of the network. One of: `corporate`, `guest`, `vlan-only`. `corporate` and `guest` networks carry a subnet and DHCP settings; `vlan-only` networks carry no IP configuration. Changing this forces a new resource.
 
 ### Optional
 
@@ -81,6 +99,10 @@ Omitting `dhcp_dns` leaves it computed from the controller; omission does not cl
 | --- | --- | :---: | :---: |
 | `name` | Create a named network | ✅ | ✅ |
 | `purpose` | Set to `corporate` | ✅ | ✅ |
+| `purpose` | Set to `guest` with a subnet, DHCP range, and DNS servers | ✅ | ✅ |
+| `purpose` | Update a `guest` network's name, DHCP range, lease, DNS servers, and internet access in place | ✅ | ✅ |
+| `purpose` | Disable DHCP on a `guest` network | ✅ | ✅ |
+| `purpose` | Import a `guest` network | ✅ | ✅ |
 | `purpose` | Set to `vlan-only` | ✅ | ✅ |
 | `vlan_id` | Assign a VLAN ID | ✅ | ✅ |
 | `subnet` | Assign an IPv4 subnet | ✅ | ✅ |
@@ -106,6 +128,7 @@ Omitting `dhcp_dns` leaves it computed from the controller; omission does not cl
 
 Network and DHCP configuration acceptance tests run against both controller targets.
 Coverage includes toggling internet access off, on, and off again with controller readback; preserving unmanaged settings during DHCP changes; and shortening, clearing, and restoring DNS server lists.
+Guest network coverage includes controller readback of the `guest` purpose and subnet, refresh and re-plan without drift, in-place updates, and an import round-trip.
 Creating or importing a network with `dhcp_dns = []`, applying the configuration, and retaining a clean plan after refresh are also covered.
 Disabled networks, UI edits between consecutive updates, and IPv6 prefix delegation have unit or HTTP-test coverage only.
 The simulated controller rejects IPv6 prefix delegation configuration, so its preservation requires validation on suitable hardware.

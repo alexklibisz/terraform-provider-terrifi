@@ -10,8 +10,14 @@ import (
 
 	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -993,6 +999,265 @@ removed {
 			},
 			{RefreshState: true, Check: checkEmptyDNS},
 			{Config: config, PlanOnly: true},
+		},
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Guest networks
+// ---------------------------------------------------------------------------
+
+// TestNetworkPurposeValidator accepts the supported purposes, including guest,
+// and still rejects purposes the resource cannot manage.
+func TestNetworkPurposeValidator(t *testing.T) {
+	var resp fwresource.SchemaResponse
+	(&networkResource{}).Schema(t.Context(), fwresource.SchemaRequest{}, &resp)
+	require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+	purpose, ok := resp.Schema.Attributes["purpose"].(schema.StringAttribute)
+	require.True(t, ok)
+
+	for value, wantValid := range map[string]bool{
+		"corporate":       true,
+		"guest":           true,
+		"vlan-only":       true,
+		"wan":             false,
+		"remote-user-vpn": false,
+	} {
+		t.Run(value, func(t *testing.T) {
+			var diags diag.Diagnostics
+			for _, v := range purpose.Validators {
+				var vr validator.StringResponse
+				v.ValidateString(t.Context(), validator.StringRequest{
+					Path:        path.Root("purpose"),
+					ConfigValue: types.StringValue(value),
+				}, &vr)
+				diags.Append(vr.Diagnostics...)
+			}
+			assert.Equal(t, !wantValid, diags.HasError(), "%v", diags)
+		})
+	}
+}
+
+// TestNetworkGuest covers every purpose-dependent conversion: guest networks
+// carry subnet and DHCP settings exactly like corporate networks.
+func TestNetworkGuest(t *testing.T) {
+	ctx := context.Background()
+	r := &networkResource{}
+	dns, _ := types.ListValueFrom(ctx, types.StringType, []string{"1.1.1.1", "9.9.9.9"})
+	model := &networkResourceModel{
+		Name:                  types.StringValue("Guests"),
+		Purpose:               types.StringValue("guest"),
+		VLANId:                types.Int64Value(70),
+		Subnet:                types.StringValue("192.168.70.1/24"),
+		NetworkGroup:          types.StringValue("LAN"),
+		DHCPEnabled:           types.BoolValue(true),
+		DHCPStart:             types.StringValue("192.168.70.6"),
+		DHCPStop:              types.StringValue("192.168.70.254"),
+		DHCPLease:             types.Int64Value(3600),
+		DHCPDns:               dns,
+		InternetAccessEnabled: types.BoolValue(false),
+	}
+
+	t.Run("modelToAPI sends subnet and DHCP", func(t *testing.T) {
+		net := r.modelToAPI(ctx, model)
+		assert.Equal(t, "guest", net.Purpose)
+		require.NotNil(t, net.VLAN)
+		assert.Equal(t, int64(70), *net.VLAN)
+		assert.True(t, net.VLANEnabled)
+		require.NotNil(t, net.IPSubnet)
+		assert.Equal(t, "192.168.70.1/24", *net.IPSubnet)
+		assert.True(t, net.DHCPDEnabled)
+		require.NotNil(t, net.DHCPDStart)
+		assert.Equal(t, "192.168.70.6", *net.DHCPDStart)
+		require.NotNil(t, net.DHCPDStop)
+		assert.Equal(t, "192.168.70.254", *net.DHCPDStop)
+		require.NotNil(t, net.DHCPDLeaseTime)
+		assert.Equal(t, int64(3600), *net.DHCPDLeaseTime)
+		assert.Equal(t, "1.1.1.1", net.DHCPDDNS1)
+		assert.Equal(t, "9.9.9.9", net.DHCPDDNS2)
+		assert.False(t, net.InternetAccessEnabled)
+		require.NotNil(t, net.SettingPreference)
+		assert.Equal(t, "manual", *net.SettingPreference)
+	})
+
+	t.Run("managedFields writes subnet and DHCP on update", func(t *testing.T) {
+		assert.Equal(t, map[string]any{
+			"purpose":                 "guest",
+			"name":                    "Guests",
+			"vlan":                    int64(70),
+			"vlan_enabled":            true,
+			"networkgroup":            "LAN",
+			"ip_subnet":               "192.168.70.1/24",
+			"dhcpd_enabled":           true,
+			"dhcpd_start":             "192.168.70.6",
+			"dhcpd_stop":              "192.168.70.254",
+			"dhcpd_leasetime":         int64(3600),
+			"dhcpd_dns_1":             "1.1.1.1",
+			"dhcpd_dns_2":             "9.9.9.9",
+			"dhcpd_dns_3":             "",
+			"dhcpd_dns_4":             "",
+			"internet_access_enabled": false,
+			"setting_preference":      "manual",
+		}, r.managedFields(ctx, model))
+	})
+
+	t.Run("apiToModel reads subnet and DHCP", func(t *testing.T) {
+		name, vlan, subnet, group := "Guests", int64(70), "192.168.70.1/24", "LAN"
+		start, stop, lease := "192.168.70.6", "192.168.70.254", int64(3600)
+		var m networkResourceModel
+		r.apiToModel(ctx, &unifi.Network{
+			ID:                    "guest1",
+			Purpose:               "guest",
+			Name:                  &name,
+			VLAN:                  &vlan,
+			IPSubnet:              &subnet,
+			NetworkGroup:          &group,
+			DHCPDEnabled:          true,
+			DHCPDStart:            &start,
+			DHCPDStop:             &stop,
+			DHCPDLeaseTime:        &lease,
+			DHCPDDNS1:             "1.1.1.1",
+			DHCPDDNS2:             "9.9.9.9",
+			InternetAccessEnabled: true,
+		}, &m, "default")
+		assert.Equal(t, "guest", m.Purpose.ValueString())
+		assert.Equal(t, int64(70), m.VLANId.ValueInt64())
+		assert.Equal(t, "192.168.70.1/24", m.Subnet.ValueString())
+		assert.True(t, m.DHCPEnabled.ValueBool())
+		assert.Equal(t, "192.168.70.6", m.DHCPStart.ValueString())
+		assert.Equal(t, "192.168.70.254", m.DHCPStop.ValueString())
+		assert.Equal(t, int64(3600), m.DHCPLease.ValueInt64())
+		assert.Equal(t, []string{"1.1.1.1", "9.9.9.9"}, listStrings(t, m.DHCPDns))
+		assert.True(t, m.InternetAccessEnabled.ValueBool())
+	})
+}
+
+func listStrings(t *testing.T, l types.List) []string {
+	t.Helper()
+	var out []string
+	require.False(t, l.ElementsAs(context.Background(), &out, false).HasError())
+	return out
+}
+
+// TestAccNetwork_guest creates a guest network with a subnet and DHCP, updates
+// its DHCP settings and internet access in place, disables DHCP, and imports it.
+func TestAccNetwork_guest(t *testing.T) {
+	name := fmt.Sprintf("tfacc-guest-%s", randomSuffix())
+	nameUpdated := fmt.Sprintf("tfacc-guest-upd-%s", randomSuffix())
+	vlan := randomVLAN()
+	prefix := fmt.Sprintf("10.%d.%d", vlan/256, vlan%256)
+	const addr = "terrifi_network.test"
+
+	config := func(name, dhcp string) string {
+		return fmt.Sprintf(`
+resource "terrifi_network" "test" {
+  name    = %q
+  purpose = "guest"
+  vlan_id = %d
+  subnet  = "%s.1/24"
+%s
+}
+`, name, vlan, prefix, dhcp)
+	}
+	createDHCP := fmt.Sprintf(`
+  dhcp_enabled = true
+  dhcp_start   = "%[1]s.6"
+  dhcp_stop    = "%[1]s.254"
+  dhcp_dns     = ["1.1.1.1", "9.9.9.9"]
+`, prefix)
+	updateDHCP := fmt.Sprintf(`
+  dhcp_enabled            = true
+  dhcp_start              = "%[1]s.100"
+  dhcp_stop               = "%[1]s.200"
+  dhcp_lease              = 3600
+  dhcp_dns                = ["8.8.8.8"]
+  internet_access_enabled = false
+`, prefix)
+
+	checkGuestOnController := func(s *terraform.State) error {
+		_, _, _, n, err := testAccRawNetwork(s, addr)
+		if err != nil {
+			return err
+		}
+		if n["purpose"] != "guest" {
+			return fmt.Errorf("controller purpose = %v, want guest", n["purpose"])
+		}
+		if n["ip_subnet"] != prefix+".1/24" {
+			return fmt.Errorf("controller ip_subnet = %v, want %s.1/24", n["ip_subnet"], prefix)
+		}
+		return nil
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { preCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			// Step 1: create with subnet, DHCP range, and DNS servers.
+			{
+				Config: config(name, createDHCP),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "name", name),
+					resource.TestCheckResourceAttr(addr, "purpose", "guest"),
+					resource.TestCheckResourceAttr(addr, "vlan_id", fmt.Sprint(vlan)),
+					resource.TestCheckResourceAttr(addr, "subnet", prefix+".1/24"),
+					resource.TestCheckResourceAttr(addr, "network_group", "LAN"),
+					resource.TestCheckResourceAttr(addr, "dhcp_enabled", "true"),
+					resource.TestCheckResourceAttr(addr, "dhcp_start", prefix+".6"),
+					resource.TestCheckResourceAttr(addr, "dhcp_stop", prefix+".254"),
+					resource.TestCheckResourceAttr(addr, "dhcp_lease", "86400"),
+					resource.TestCheckResourceAttr(addr, "dhcp_dns.#", "2"),
+					resource.TestCheckResourceAttr(addr, "dhcp_dns.0", "1.1.1.1"),
+					resource.TestCheckResourceAttr(addr, "dhcp_dns.1", "9.9.9.9"),
+					resource.TestCheckResourceAttr(addr, "internet_access_enabled", "true"),
+					resource.TestCheckResourceAttrSet(addr, "id"),
+					checkGuestOnController,
+					testAccNetworkCheckDNS(addr, "1.1.1.1", "9.9.9.9", "", ""),
+				),
+			},
+			// Step 2: refresh and re-plan without drift.
+			{RefreshState: true},
+			{Config: config(name, createDHCP), PlanOnly: true},
+			// Step 3: rename and change DHCP range, lease, DNS, and internet
+			// access in place.
+			{
+				Config: config(nameUpdated, updateDHCP),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "name", nameUpdated),
+					resource.TestCheckResourceAttr(addr, "purpose", "guest"),
+					resource.TestCheckResourceAttr(addr, "dhcp_start", prefix+".100"),
+					resource.TestCheckResourceAttr(addr, "dhcp_stop", prefix+".200"),
+					resource.TestCheckResourceAttr(addr, "dhcp_lease", "3600"),
+					resource.TestCheckResourceAttr(addr, "dhcp_dns.#", "1"),
+					resource.TestCheckResourceAttr(addr, "dhcp_dns.0", "8.8.8.8"),
+					resource.TestCheckResourceAttr(addr, "internet_access_enabled", "false"),
+					checkGuestOnController,
+					testAccNetworkCheckDNS(addr, "8.8.8.8", "", "", ""),
+				),
+			},
+			{Config: config(nameUpdated, updateDHCP), PlanOnly: true},
+			// Step 4: import round-trip with DHCP settings.
+			{
+				ResourceName:      addr,
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			// Step 5: disable DHCP.
+			{
+				Config: config(nameUpdated, "  dhcp_enabled = false"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "purpose", "guest"),
+					resource.TestCheckResourceAttr(addr, "dhcp_enabled", "false"),
+					resource.TestCheckResourceAttr(addr, "subnet", prefix+".1/24"),
+					checkGuestOnController,
+				),
+			},
+			{Config: config(nameUpdated, "  dhcp_enabled = false"), PlanOnly: true},
 		},
 	})
 }
