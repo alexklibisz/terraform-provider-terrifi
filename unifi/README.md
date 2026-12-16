@@ -62,5 +62,5 @@ Configure caching before sharing a client across goroutines.
 
 `task test:unit` runs client and provider unit tests, including mock HTTP tests for authentication, response caching, raw-field preservation, and controller response decoding.
 `task test:cli` checks HCL generation.
-`task test:acc` and `task test:acc:hardware` exercise the provider lifecycle against simulated and hardware controllers using the same contracts and transport.
+`task test:acc:uos` (in CI) and `task test:acc:hardware` exercise the provider lifecycle against simulated and hardware controllers using the same contracts and transport.
 The resource [validation coverage guide](../../docs/guides/validation-coverage.md) describes target limitations and the settings covered by acceptance tests.

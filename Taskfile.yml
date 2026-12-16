@@ -51,14 +51,6 @@ tasks:
       - go -C unifi test ./... -v -count 1 -shuffle=on {{.CLI_ARGS}}
       - go test ./internal/provider/ -v -count 1 -shuffle=on {{.CLI_ARGS}}
 
-  test:acc:
-    desc: Run acceptance tests against Docker simulation (default)
-    env:
-      TF_ACC: "1"
-      TERRIFI_ACC_TARGET: docker
-    cmds:
-      - go test ./internal/provider/ -v -count 1 -shuffle=on -timeout 15m -run "^TestAcc" {{.CLI_ARGS}}
-
   test:acc:uos:
     desc: Run acceptance tests against the job-local UniFi OS Server
     env:

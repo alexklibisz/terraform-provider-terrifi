@@ -3,7 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
-	"os"
+
 	"testing"
 
 	"github.com/alexklibisz/terraform-provider-terrifi/unifi"
@@ -13,17 +13,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/stretchr/testify/assert"
 )
-
-// requireHardware skips the test when running against the Docker simulation
-// controller. The zone-based firewall v2 API requires a fully adopted gateway
-// which the simulation mode doesn't provide.
-func requireHardware(t *testing.T) {
-	t.Helper()
-	target := os.Getenv("TERRIFI_ACC_TARGET")
-	if target == "" || target == "docker" {
-		t.Skip("firewall zone tests require hardware (TERRIFI_ACC_TARGET=hardware)")
-	}
-}
 
 // ---------------------------------------------------------------------------
 // Unit tests
@@ -205,7 +194,7 @@ func TestFirewallZoneApplyPlanToState(t *testing.T) {
 func TestAccFirewallZone_basic(t *testing.T) {
 	name := fmt.Sprintf("tfacc-zone-%s", randomSuffix())
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -229,7 +218,7 @@ func TestAccFirewallZone_withNetworks(t *testing.T) {
 	netName := fmt.Sprintf("tfacc-net-%s", randomSuffix())
 	vlan := randomVLAN()
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -259,7 +248,7 @@ func TestAccFirewallZone_updateName(t *testing.T) {
 	name1 := fmt.Sprintf("tfacc-zone-upd1-%s", randomSuffix())
 	name2 := fmt.Sprintf("tfacc-zone-upd2-%s", randomSuffix())
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -291,7 +280,7 @@ func TestAccFirewallZone_addNetworks(t *testing.T) {
 	netName := fmt.Sprintf("tfacc-net-add-%s", randomSuffix())
 	vlan := randomVLAN()
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -338,7 +327,7 @@ func TestAccFirewallZone_removeNetworks(t *testing.T) {
 	netName := fmt.Sprintf("tfacc-net-rm-%s", randomSuffix())
 	vlan := randomVLAN()
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -388,7 +377,7 @@ func TestAccFirewallZone_replaceNetworks(t *testing.T) {
 	vlan1 := randomVLAN()
 	vlan2 := randomVLAN()
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -451,7 +440,7 @@ func TestAccFirewallZone_updateNameAndNetworks(t *testing.T) {
 	netName := fmt.Sprintf("tfacc-net-both-%s", randomSuffix())
 	vlan := randomVLAN()
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -497,7 +486,7 @@ resource "terrifi_firewall_zone" "test" {
 func TestAccFirewallZone_emptyNetworkList(t *testing.T) {
 	name := fmt.Sprintf("tfacc-zone-empty-%s", randomSuffix())
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -519,7 +508,7 @@ resource "terrifi_firewall_zone" "test" {
 func TestAccFirewallZone_import(t *testing.T) {
 	name := fmt.Sprintf("tfacc-zone-imp-%s", randomSuffix())
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -541,7 +530,7 @@ resource "terrifi_firewall_zone" "test" {
 func TestAccFirewallZone_importSiteID(t *testing.T) {
 	name := fmt.Sprintf("tfacc-zone-impsid-%s", randomSuffix())
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -571,7 +560,7 @@ func TestAccFirewallZone_multipleZones(t *testing.T) {
 	name1 := fmt.Sprintf("tfacc-zone-m1-%s", randomSuffix())
 	name2 := fmt.Sprintf("tfacc-zone-m2-%s", randomSuffix())
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -603,7 +592,7 @@ func TestAccFirewallZone_multipleZonesWithDistinctNetworks(t *testing.T) {
 	vlan1 := randomVLAN()
 	vlan2 := randomVLAN()
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -646,7 +635,7 @@ func TestAccFirewallZone_importWithNetworks(t *testing.T) {
 	netName := fmt.Sprintf("tfacc-net-impn-%s", randomSuffix())
 	vlan := randomVLAN()
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -709,7 +698,7 @@ resource "terrifi_network" "net3" {
 `, net1Name, vlan1, vlan1/256, vlan1%256, net2Name, vlan2, vlan2/256, vlan2%256, net3Name, vlan3, vlan3/256, vlan3%256)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Step 1: Create zone with 2 networks
@@ -772,7 +761,7 @@ resource "terrifi_firewall_zone" "test" {
 `, netName, vlan, vlan/256, vlan%256, zoneName)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Step 1: Create
@@ -802,7 +791,7 @@ resource "terrifi_firewall_zone" "test" {
 `, zoneName)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -835,7 +824,7 @@ resource "terrifi_network" "test" {
 `, netName, vlan, vlan/256, vlan%256)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { preCheck(t); requireHardware(t) },
+		PreCheck:                 func() { preCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			// Step 1: net belongs to zone1

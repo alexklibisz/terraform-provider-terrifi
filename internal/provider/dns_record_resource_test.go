@@ -204,7 +204,7 @@ func TestDNSRecordApplyPlanToState(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Acceptance tests — require TF_ACC=1 and a UniFi controller (Docker or hardware)
+// Acceptance tests — require TF_ACC=1 and a UniFi controller (simulated or hardware)
 // ---------------------------------------------------------------------------
 
 // TestAccDNSRecord_basic tests the full lifecycle: create, read-back, destroy.

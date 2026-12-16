@@ -889,7 +889,7 @@ func TestSettleFreshTaggedNetworks_SkippedOutsideCustom(t *testing.T) {
 // Acceptance tests
 //
 // Coverage: controller-side persistence and Terraform lifecycle only, on both
-// Docker and hardware targets. These tests create, update, import and delete
+// simulated and hardware targets. These tests create, update, import and delete
 // tfacc-* profiles and networks, but never assign a profile to a physical port.
 // A passing test proves the controller stores and returns the settings, not
 // that a switch enforces VLAN filtering, PoE, port isolation or LLDP-MED.
