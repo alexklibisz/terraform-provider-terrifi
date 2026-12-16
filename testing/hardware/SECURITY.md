@@ -4,7 +4,7 @@ The hardware-in-the-loop (HIL) tests run code from pull requests on a self-hoste
 That runner lives on a home lab network and holds credentials for a real UniFi controller.
 This document describes what needs protecting, which code can run on the runner, the controls that limit it, and the gaps that remain.
 
-Read this before approving a fork or Dependabot PR's HIL run, changing the HIL workflows, or changing the runner.
+Read this before approving a fork PR's HIL run, changing the HIL workflows, changing the Dependabot configuration, or changing the runner.
 
 ## What Needs Protecting
 
@@ -22,9 +22,9 @@ Read this before approving a fork or Dependabot PR's HIL run, changing the HIL w
 |---|---|---|---|
 | Nightly cron | `main` | None | |
 | Manual dispatch | The selected branch | None, requires write access | |
-| PR from a branch in this repository, except Dependabot's | The PR head commit | None, requires write access | Only when the PR diff touches Go source, `go.mod`, `go.sum`, or `.github/workflows/`. |
-| PR from a fork | The PR head commit | Required, per push | Same path filter, so a docs-only fork PR never reaches the approval gate. Runs through `pull_request_target`; the `pull_request` event is skipped, because GitHub withholds secrets from it. |
-| PR opened by Dependabot | The PR head commit | Required, per push | Same path filter. Gated like a fork PR, because the updated dependencies are unreviewed code. Runs through `pull_request_target`; the `pull_request` event is skipped, because GitHub gives it only Dependabot secrets. |
+| PR from a branch in this repository, except Dependabot's | The PR head commit | None, requires write access | Only when the PR diff touches Go source, `go.mod`, `go.sum`, `.github/workflows/`, or `testing/hardware/terraform/`. |
+| PR from a fork, including one authored by Dependabot | The PR head commit | Required, per push | Same path filter, so a docs-only fork PR never reaches the approval gate. Runs through `pull_request_target`; the `pull_request` event is skipped, because GitHub withholds secrets from it. |
+| PR opened by Dependabot from a branch in this repository | The PR head commit, including unreviewed updated dependencies | None | Same path filter. Runs through `pull_request_target` with the same restrictions as a fork PR, minus the approval; the `pull_request` event is skipped, because GitHub gives it only Dependabot secrets. Pushing to the branch requires write access. See [Dependabot PR Flow](#dependabot-pr-flow). |
 | Device-types site deploy (`deploy-site.yaml`), on a push to `main` that touches the site, or on manual dispatch | `main`, or the selected branch | None, requires write access | |
 
 ## How a Run Works
@@ -33,14 +33,15 @@ Read this before approving a fork or Dependabot PR's HIL run, changing the HIL w
 
 ```mermaid
 flowchart TD
-    trusted["Cron, manual dispatch,<br/>or same-repo PR"]
-    fork["Fork PR"]
-    dependabot["Dependabot PR"]
+    trusted["Cron, manual dispatch, or same-repo PR<br/>not opened by Dependabot<br/><i>job HIL</i>"]
+    fork["Fork PR, any author"]
+    dependabot["Same-repo PR opened by Dependabot<br/><i>job Dependabot PR</i><br/>no approval, baseline from main"]
     banner["<b>Approval 1</b><br/>maintainer approves<br/>workflows on the PR"]
-    gate["<b>Approval 2</b><br/>maintainer approves the<br/>hil-fork-approval deployment"]
-    fork --> banner --> gate
-    dependabot --> gate
-    gate --> run
+    gate["<b>Approval 2</b><br/>maintainer approves the<br/>hil-fork-approval deployment<br/><i>job Fork PR approval</i>"]
+    forkrun["<i>job Fork PR</i><br/>baseline from main"]
+    fork --> banner --> gate --> forkrun
+    forkrun --> run
+    dependabot --> run
     trusted --> run
 
     subgraph run["ci-hil-run.yaml, on the hardware runner"]
@@ -52,31 +53,57 @@ flowchart TD
     end
 ```
 
-- **Cleanup before** checks out the baseline, builds the Terrifi CLI from it, and runs `terrifi-tests reset`. That restores the [Terraform baseline](./terraform/) from the R2 state and deletes any extra resources left on the controller. For same-repository runs the baseline is the commit under test, so baseline changes can be tested. For fork and Dependabot runs it is always `main`.
-- **HIL tests** checks out the commit under test and runs the acceptance tests against the controller. It receives the UniFi key and nothing else. For fork and Dependabot runs, this is the only job that runs PR code.
+- **Cleanup before** checks out the baseline, builds the Terrifi CLI from it, and runs `terrifi-tests reset`. That restores the [Terraform baseline](./terraform/) from the R2 state and deletes any extra resources left on the controller. For same-repository runs other than Dependabot's, the baseline is the commit under test, so baseline changes can be tested. For fork and Dependabot runs it is always `main`.
+- **HIL tests** checks out the commit under test, which for a PR is the head SHA the event was created for, and runs the acceptance tests against the controller. It receives the UniFi key and nothing else. For fork and Dependabot runs, this is the only job that runs PR code.
 - **Cleanup after** repeats the reset, pinned to the same baseline commit as the first cleanup. It runs after test failures and cancellations too, but only if the first cleanup succeeded.
 
-The `HIL` and `Fork or Dependabot PR` jobs share the `terrifi-hil-hardware` concurrency group, which serializes whole runs. Nothing else touches the controller between the cleanups. A gated run joins the group only after approval, so a run waiting for a maintainer never holds the hardware.
+Each PR event matches at most one of these jobs, so a PR never gets two hardware runs for one push:
 
-Workflow-level concurrency cancels an older run when a new push arrives for the same PR and event, for both same-repository and gated PRs. Scheduled and manual runs remain independent. The shared hardware concurrency group keeps cancellation disabled, so a different PR cannot interrupt the run using the hardware. Cleanup after cancellation remains enabled.
+| Event | Same-repo PR, not Dependabot | Same-repo PR, opened by Dependabot | Fork PR, any author |
+|---|---|---|---|
+| `pull_request` | `HIL` | skipped | skipped |
+| `pull_request_target` | skipped | `Dependabot PR` | `Fork PR approval`, then `Fork PR` |
+
+The `Dependabot PR` job requires both a head repository equal to this repository and the PR author `dependabot[bot]`, so a missing head repository or any other author skips it. The `Fork PR approval` job matches every head repository other than this one, including a missing one. `Fork PR` needs `Fork PR approval` with no status function in its condition, so a skipped, failed, or cancelled approval skips it.
+
+The `HIL`, `Fork PR`, and `Dependabot PR` jobs share the `terrifi-hil-hardware` concurrency group, which serializes whole runs. Nothing else touches the controller between the cleanups. A fork run joins the group only after approval, so a run waiting for a maintainer never holds the hardware.
+
+Workflow-level concurrency cancels an older run when a new push arrives for the same PR and event, for same-repository, Dependabot, and fork PRs. Scheduled and manual runs remain independent. The shared hardware concurrency group keeps cancellation disabled, so a different PR cannot interrupt the run using the hardware. Cleanup after cancellation remains enabled.
 
 ## Fork and Dependabot PR Flow
 
 Two kinds of PR run code that no maintainer has reviewed:
 
-- **Fork PRs**, from outside contributors.
-- **Dependabot PRs.** Their branches live in this repository, but the dependency updates they bring are unreviewed code. The workflow identifies them by author, so one stays gated even after a maintainer pushes to it.
+- **Fork PRs**, from outside contributors. Every push waits for a maintainer's approval, including fork PRs authored by Dependabot.
+- **Dependabot PRs** from branches in this repository. The dependency updates they bring are unreviewed code, and they run on the hardware automatically. See [Dependabot PR Flow](#dependabot-pr-flow).
 
-Both run HIL through `pull_request_target`, which GitHub always loads from `main`. The PR cannot change the workflow, the approval gate, which secrets are passed, or the reset code.
+Both run HIL through `pull_request_target`, which GitHub always loads from `main`. The PR cannot change the workflow, the approval gate, which secrets are passed, or the reset code. Both use the reusable workflow's untrusted mode, so both cleanups reset from `main` and PR code never receives the state credentials.
+
+### Fork PR Flow
 
 1. Opening, reopening, or pushing to the PR starts a run.
-2. **Fork PRs only:** a maintainer approves workflows with the banner on the PR. The repository requires this for every external contributor. It also lets `CI - Simulated` run the fork's code on GitHub-hosted runners, with no secrets and a read-only token.
-3. The `Fork or Dependabot PR approval` job runs on a GitHub-hosted runner and waits on the `hil-fork-approval` environment. It holds no secrets.
+2. A maintainer approves workflows with the banner on the PR. The repository requires this for every external contributor. It also lets `CI - Simulated` run the fork's code on GitHub-hosted runners, with no secrets and a read-only token.
+3. The `Fork PR approval` job runs on a GitHub-hosted runner and waits on the `hil-fork-approval` environment. It holds no secrets.
 4. A maintainer reviews the PR, as described below, and approves the deployment with **Review deployments**. The job logs the PR number, head repository, and head commit SHA.
-5. The run enters the hardware queue. Cleanup resets the controller using `main`, the tests job checks out the approved SHA and runs it with the UniFi key, and cleanup resets the controller again. The result appears as a check on the PR.
+5. The `Fork PR` job enters the hardware queue. Cleanup resets the controller using `main`, the tests job checks out the approved SHA and runs it with the UniFi key, and cleanup resets the controller again. The result appears as a check on the PR.
 6. A new push to the PR cancels the older run, whether it is waiting for approval or already running. The new run needs its own approvals.
 
-### Before Approving a Fork or Dependabot Run
+### Dependabot PR Flow
+
+1. Dependabot opening, reopening, or pushing to a PR from a branch in this repository starts a run, if the diff matches the path filter. A push by a maintainer to that branch does too, because the workflow checks the PR author rather than the actor.
+2. The `Dependabot PR` job enters the hardware queue without an approval. Cleanup resets the controller using `main`, the tests job checks out the PR head SHA the event was created for and runs it with the UniFi key, and cleanup resets the controller again. The result appears as a check on the PR.
+3. A new push to the PR cancels the older run.
+
+The risk is in the dependencies.
+A Go module update, or a Go toolchain update in `go.mod`, runs third-party code during the build and tests with the UniFi key and network access to the HIL controller, before any maintainer has read it.
+A compromised or malicious upstream release that Dependabot proposes therefore runs on the runner automatically.
+`go.sum` and the checksum database guarantee that every machine gets the same module content, not that the content is safe.
+Dependabot's other ecosystems carry less risk here: GitHub Actions and Terraform baseline updates do not take effect, because the workflow and the baseline come from `main`, and runner image and Compose updates take effect only when a maintainer redeploys the runner.
+The controls listed in [Other Controls on These Runs](#other-controls-on-these-runs) and [Runner Hardening](#runner-hardening) limit what that code can reach, and [Known Gaps](#known-gaps) lists what they do not cover.
+
+Review a Dependabot PR before merging it as you would before approving a fork run, using the checklist below.
+
+### Before Approving a Fork Run
 
 Approving lets the PR's code run on the runner as the `runner` user, with the UniFi key and network access to the HIL controller. Only approve code you have read.
 
@@ -85,16 +112,17 @@ Approving lets the PR's code run on the runner as the `runner` user, with the Un
    - Go code, including `init()` functions, `TestMain`, and test helpers.
    - `go.mod` and `go.sum` changes, which can pull in new code.
    - `Taskfile.yml`, shell scripts, and anything under `cmd/terrifi-tests`.
-   - For a Dependabot PR, the new code is in the updated modules, not the PR diff. Check their release notes and upstream changes.
-   - Changes under `.github/` and `testing/hardware/terraform/` do not take effect for gated runs, because the workflow and the baseline come from `main`. Still review them in case the PR is merged.
+   - For a fork PR that updates dependencies, the new code is in the updated modules, not the PR diff. Check their release notes and upstream changes. The same applies when reviewing a Dependabot PR before merging it.
+   - Changes under `.github/` and `testing/hardware/terraform/` do not take effect for fork and Dependabot runs, because the workflow and the baseline come from `main`. Still review them in case the PR is merged.
 3. Approve with **Review deployments**. Do not use **Start all waiting jobs**, which is the administrator bypass rather than a review.
 
 ### Other Controls on These Runs
 
 - **Read-only token:** the workflow sets `permissions: contents: read`. By default, `pull_request_target` would grant a write token.
 - **No stored git credentials:** checkout uses `persist-credentials: false`.
-- **Explicit opt-in to fork checkout:** `actions/checkout` refuses fork code under `pull_request_target` unless `allow-unsafe-pr-checkout` is set. Only the gated job sets it, and only after approval. Dependabot branches are in this repository, so the opt-in does not apply to them.
-- **Minimal secrets:** the tests job receives the UniFi key. Gated runs never receive the heartbeat URL. The state credentials go only to the reset step of the cleanup jobs, which use `main`, so PR code never sees them.
+- **Explicit opt-in to fork checkout:** `actions/checkout` refuses fork code under `pull_request_target` unless `allow-unsafe-pr-checkout` is set. Only fork and Dependabot runs set it, and a fork run reaches the checkout only after approval. Dependabot branches are in this repository, so the opt-in has no effect for them.
+- **Exact commit:** the tests job checks out the PR head SHA the event was created for, never the branch tip, so a later push cannot change the code of a run already approved or queued.
+- **Minimal secrets:** the tests job receives the UniFi key. Fork and Dependabot runs never receive the heartbeat URL. The state credentials go only to the reset step of the cleanup jobs, which use `main`, so PR code never sees them.
 - **Pinned actions:** every action is pinned to a full commit SHA, so a moved tag cannot change the code that runs next to the UniFi key. `actions/checkout` is the only action the HIL jobs use. Dependabot updates the pins.
 - **No Actions caches:** the HIL jobs use no cache actions. Go, Task, and OpenTofu come from the runner image, so PR code cannot write a cache that a trusted run restores.
 
@@ -133,8 +161,9 @@ These controls live in GitHub settings rather than in code. If any of them chang
 
 - **Environment `hil-fork-approval`** (Settings, then Environments):
   - Required reviewers: the maintainer.
-  - Deployment branches: `main` only. Gated runs deploy from `main`, so they still pass, and no other branch can use the environment.
-  - Environment secrets: none. All secrets are repository secrets, passed only to the jobs after the gate.
+  - Deployment branches: `main` only. Fork runs deploy from `main`, so they still pass, and no other branch can use the environment.
+  - Environment secrets: none. All secrets are repository secrets, passed only to the jobs that call `ci-hil-run.yaml`. The approval job holds none.
+  - Used only by fork runs. Dependabot runs from branches in this repository do not use it.
 - **Actions policy "HIL workflow events"** (Settings, then Actions, then Policies):
   - Target: `.github/workflows/ci-hil.yaml` only.
   - Restrict events: on, with every event allowed.
@@ -146,18 +175,19 @@ These controls live in GitHub settings rather than in code. If any of them chang
   - Allow GitHub Actions to create and approve pull requests: off.
   - Actions permissions: all actions and reusable workflows are allowed, and actions must be pinned to a full-length commit SHA.
 - **Repository secrets:** `TERRIFI_HIL_TEST_UNIFI_API_KEY`, `TERRIFI_HIL_HEARTBEAT_URL`, and the four `TERRIFI_HIL_STATE_*` secrets listed in [`terraform/README.md`](./terraform/README.md).
-- **Dependabot secrets:** none. Dependabot's `pull_request` runs receive these without approval, so never store HIL secrets here. Gated Dependabot runs get the repository secrets through `pull_request_target` instead.
+- **Dependabot secrets:** none. Dependabot's `pull_request` runs receive these without approval, so never store HIL secrets here. Dependabot HIL runs get the repository secrets through `pull_request_target` instead, with the restrictions of the untrusted path.
 - **Rulesets:** no ruleset requires the HIL check. Fork and Dependabot PRs can merge without it, at the maintainer's discretion.
 
 ## Known Gaps
 
 These are accepted for now. Each one notes what would close it.
 
-1. **Approved code is fully trusted.** It can read and send out the UniFi key, and it can reach the HIL network, including the Proxmox host's SSH and web interface. Review is the only control. Rotate the key if a run looks suspicious.
-2. **The registration token is on the runner VM.** It is in `.env` and the supervisor's environment, never in a runner container. A container escape or a compromised VM can still read it, and its Administration permission includes deleting this repository. Repository-level runners cannot register with anything narrower. Keeping the token off the VM entirely, for example by registering runners from an external service, would close this.
-3. **Jobs can read the runner's credentials.** This includes the JIT configuration and the session it opens. They are scoped to this one runner and stop working when GitHub removes it after the job.
-4. **Jobs can reach the module cache.** A job can fill the `goproxy` cache and evict other modules, which only slows later jobs. It cannot change what the cache serves.
-5. **Admins can bypass the environment.** The environment allows administrator bypass. Leave it on only while the maintainer is the only administrator.
+1. **Code that runs is fully trusted.** Approved fork code and Dependabot PR code can read and send out the UniFi key, and can reach the HIL network, including the Proxmox host's SSH and web interface. Review is the only control for forks. Rotate the key if a run looks suspicious.
+2. **Dependabot updates run without review.** A same-repository Dependabot PR runs its updated Go modules on the runner with the UniFi key before any maintainer reads them, so a compromised upstream release reaches the runner as soon as Dependabot proposes it. The untrusted path keeps the state credentials, the heartbeat URL, the workflow, and the reset code out of reach, but not the UniFi key or the HIL network. Delaying updates with a Dependabot `cooldown`, so that compromised releases are more likely to be found and withdrawn first, would narrow this. Gating Dependabot PRs on `hil-fork-approval` again would close it.
+3. **The registration token is on the runner VM.** It is in `.env` and the supervisor's environment, never in a runner container. A container escape or a compromised VM can still read it, and its Administration permission includes deleting this repository. Repository-level runners cannot register with anything narrower. Keeping the token off the VM entirely, for example by registering runners from an external service, would close this.
+4. **Jobs can read the runner's credentials.** This includes the JIT configuration and the session it opens. They are scoped to this one runner and stop working when GitHub removes it after the job.
+5. **Jobs can reach the module cache.** A job can fill the `goproxy` cache and evict other modules, which only slows later jobs. It cannot change what the cache serves.
+6. **Admins can bypass the environment.** The environment allows administrator bypass. Leave it on only while the maintainer is the only administrator.
 
 ## Maintenance
 
@@ -185,14 +215,15 @@ The runner files live in `~/github-runner` on the runner VM.
 
 UniFi OS Server can replace its certificate, for example on an upgrade. HIL jobs then fail with `x509: certificate signed by unknown authority`. Run `./rsync.sh` on the workstation to fetch the new certificate, which prints its subject, expiry, and SHA-256 fingerprint. Then run `./run.sh` on the runner VM to trust it.
 
-### Testing Changes to the Gate
+### Testing Changes to the Routing
 
-GitHub loads `pull_request_target` workflows from `main`, so changes to the approval gate only take effect, and can only be tested, after they merge.
+GitHub loads `pull_request_target` workflows from `main`, so changes to the approval gate and the Dependabot path only take effect, and can only be tested, after they merge.
+On each PR, check both `CI - HIL` runs, one per event.
 
-- **Dependabot:** comment `@dependabot recreate` on a Dependabot PR that changes Go files. Expect `HIL` to be skipped and `Fork or Dependabot PR approval` to wait for review.
-- **Forks:** open a PR from a fork that changes a Go file. Expect the same.
-
-Do not approve the run unless you also want to test the hardware run.
+- **Same-repository PR:** open a PR from a branch in this repository that changes a Go file. Expect `HIL` to run in the `pull_request` run, and every job in the `pull_request_target` run to be skipped.
+- **Dependabot:** comment `@dependabot recreate` on a Dependabot PR that changes Go files. Expect `HIL` to be skipped in the `pull_request` run. In the `pull_request_target` run, expect `Dependabot PR` to run without waiting for review, and `Fork PR approval` and `Fork PR` to be skipped. Confirm that the tests job's checkout logs the PR head SHA and that both cleanups check out `main`. This starts a hardware run, so wait until no other HIL run is using the hardware if you need a quick result.
+- **Forks:** open a PR from a fork that changes a Go file. Expect `HIL` and `Dependabot PR` to be skipped and `Fork PR approval` to wait for review. Push another commit and expect the waiting run to be cancelled and a new one to wait for its own approval. Do not approve the run unless you also want to test the hardware run.
+- **Docs-only PR:** open a PR that changes only Markdown outside `testing/hardware/terraform/`. Expect no `CI - HIL` run.
 
 ### Rotating the State Credentials
 

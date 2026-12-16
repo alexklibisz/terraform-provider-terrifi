@@ -12,9 +12,10 @@
 # these jobs.
 #
 # Security notes:
-# - `ref` is always a commit SHA. For untrusted PRs (forks and Dependabot) it
-#   is the SHA a maintainer reviewed and approved, so later pushes cannot
-#   slip in unreviewed code.
+# - `ref` is always a commit SHA. For untrusted PRs it is the PR head SHA the
+#   event was created for: for forks, the SHA a maintainer reviewed and
+#   approved, so later pushes cannot slip in unreviewed code; for Dependabot,
+#   which runs without approval, the SHA shown on the PR check.
 # - State credentials go only to the reset step in the cleanup jobs, which
 #   never run untrusted PR code.
 # - Callers pass secrets explicitly. Untrusted PR code never receives the
@@ -42,7 +43,7 @@ on:
         type: boolean
         default: false
       untrusted_pr:
-        description: True only for approved fork or Dependabot PR runs from pull_request_target
+        description: True only for approved fork PR runs and same-repo Dependabot PR runs from pull_request_target
         type: boolean
         default: false
     secrets:
@@ -94,9 +95,9 @@ jobs:
     outputs:
       baseline_sha: ${{ steps.baseline.outputs.sha }}
     env:
-      # Same-repo PRs can test baseline changes; approved untrusted PRs
-      # always reset using main. Untrusted code never runs with state
-      # credentials.
+      # Same-repo PRs can test baseline changes; untrusted PRs (approved
+      # forks and Dependabot) always reset using main. Untrusted code never
+      # runs with state credentials.
       BASELINE_REF: ${{ inputs.untrusted_pr && 'main' || inputs.ref }}
       # unifi.local is the name on the controller's self-signed certificate.
       # Runner containers resolve it to the controller's LAN address and trust
@@ -170,8 +171,8 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
           # actions/checkout refuses fork code under pull_request_target by
-          # default. Opt in only for untrusted PR runs, which reach this job
-          # only after a maintainer approves the hil-fork-approval
+          # default. Opt in only for untrusted PR runs. Fork runs reach this
+          # job only after a maintainer approves the hil-fork-approval
           # environment. Dependabot branches are not forks, so the opt-in has
           # no effect for them. The token is read-only and credentials are not
           # persisted.

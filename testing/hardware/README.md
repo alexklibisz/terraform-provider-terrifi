@@ -92,9 +92,10 @@ The path filter uses the whole PR diff, not just the latest commit. A docs-only
 push to a PR that already changes Go source, dependencies, or workflows can
 therefore start another HIL run.
 
-PRs from branches in this repository, other than Dependabot's, run the HIL tests automatically.
-PRs from forks and PRs opened by Dependabot wait for a maintainer to review the code and approve the run.
-The result then appears as a check on the PR.
+PRs from branches in this repository run the HIL tests automatically, including PRs opened by Dependabot.
+Dependabot PRs run through a restricted path: the workflow and the controller reset come from `main`, and the updated dependencies run without review.
+PRs from forks wait for a maintainer to review the code and approve every push, even when Dependabot authored the PR.
+The result appears as a check on the PR.
 
 Each run is three jobs on the hardware runner:
 
@@ -104,6 +105,7 @@ Each run is three jobs on the hardware runner:
 
 A concurrency group serializes whole runs, so only one touches the controller at
 a time. For fork and Dependabot PRs, both resets use code from `main`, and the R2 state
-credentials go only to the reset steps.
+credentials go only to the reset steps. A Dependabot PR that changes the
+[Terraform baseline](./terraform/) is therefore not applied until it merges.
 
-See [SECURITY.md](./SECURITY.md) for the full security model, the review checklist for approving gated runs, and the GitHub settings this depends on.
+See [SECURITY.md](./SECURITY.md) for the full security model, the review checklist for approving fork runs, the risks of automatic Dependabot runs, and the GitHub settings this depends on.
