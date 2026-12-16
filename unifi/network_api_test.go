@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -170,6 +171,116 @@ func TestUpdateNetworkManagedFreshRead(t *testing.T) {
 			assert.Equal(t, 2, puts)
 			assert.GreaterOrEqual(t, gets, 2, "each update must read the controller")
 		})
+	}
+}
+
+// wireGuardMixedNetworks is a networkconf list as returned by a console with
+// WireGuard VPN servers, which report local_port as a JSON string or number.
+const wireGuardMixedNetworks = `[
+	{"_id":"net-lan","purpose":"corporate","name":"Default","networkgroup":"LAN","ip_subnet":"192.168.10.1/24","enabled":true},
+	{"_id":"net-vlan","purpose":"vlan-only","name":"Cameras","vlan":30,"vlan_enabled":true,"enabled":true},
+	{"_id":"net-wg-string","purpose":"remote-user-vpn","vpn_type":"wireguard-server","name":"WireGuard String","local_port":"51820","enabled":true},
+	{"_id":"net-wg-number","purpose":"remote-user-vpn","vpn_type":"wireguard-server","name":"WireGuard Number","local_port":51821,"enabled":true},
+	{"_id":"net-wan","purpose":"wan","name":"Internet 1","enabled":true}
+]`
+
+// newWireGuardNetworkServer serves wireGuardMixedNetworks from rest/networkconf
+// and accepts PUTs to a single network, recording each PUT body.
+func newWireGuardNetworkServer(t *testing.T) (*APIClient, func() []map[string]json.RawMessage) {
+	t.Helper()
+	var stored []map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(wireGuardMixedNetworks), &stored))
+	var mu sync.Mutex
+	var puts []map[string]json.RawMessage
+	const prefix = "/proxy/network/api/s/default/rest/networkconf"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		reply := func(data any) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"meta": map[string]string{"rc": "ok"}, "data": data})
+		}
+		if req.URL.Path == prefix && req.Method == http.MethodGet {
+			reply(stored)
+			return
+		}
+		id := strings.TrimPrefix(req.URL.Path, prefix+"/")
+		for i, n := range stored {
+			if string(n["_id"]) != `"`+id+`"` {
+				continue
+			}
+			switch req.Method {
+			case http.MethodGet:
+				reply([]any{n})
+			case http.MethodPut:
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				puts = append(puts, body)
+				stored[i] = body
+				reply([]any{body})
+			default:
+				http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
+			}
+			return
+		}
+		http.NotFound(w, req)
+	}))
+	t.Cleanup(server.Close)
+	client := &APIClient{BaseURL: server.URL, APIPath: "/proxy/network", HTTP: newRetryableHTTPClient(false)}
+	return client, func() []map[string]json.RawMessage {
+		mu.Lock()
+		defer mu.Unlock()
+		return puts
+	}
+}
+
+// A networkconf list mixing LANs with WireGuard servers whose local_port is a
+// string or a number decodes through every client read path.
+func TestNetworkList_WireGuardLocalPortStringAndNumber(t *testing.T) {
+	client, _ := newWireGuardNetworkServer(t)
+
+	networks, err := client.ListNetwork(t.Context(), "default")
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, n := range networks {
+		require.NotNil(t, n.Name)
+		got[n.ID] = n.Purpose + "/" + *n.Name
+	}
+	assert.Equal(t, map[string]string{
+		"net-lan":       "corporate/Default",
+		"net-vlan":      "vlan-only/Cameras",
+		"net-wg-string": "remote-user-vpn/WireGuard String",
+		"net-wg-number": "remote-user-vpn/WireGuard Number",
+		"net-wan":       "wan/Internet 1",
+	}, got)
+
+	for _, id := range []string{"net-lan", "net-wg-string", "net-wg-number"} {
+		n, err := client.GetNetwork(t.Context(), "default", id)
+		require.NoError(t, err, id)
+		assert.Equal(t, id, n.ID)
+	}
+
+	lan, err := client.ListLANNetworkIDs(t.Context(), "default")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"net-lan"}, lan)
+}
+
+// A managed update writes local_port back exactly as the controller stored it,
+// keeping the string or number encoding.
+func TestUpdateNetworkManaged_PreservesWireGuardLocalPortEncoding(t *testing.T) {
+	client, puts := newWireGuardNetworkServer(t)
+	for id, want := range map[string]string{"net-wg-string": `"51820"`, "net-wg-number": `51821`} {
+		updated, err := client.UpdateNetworkManaged(t.Context(), "default", id, map[string]any{"name": "renamed"})
+		require.NoError(t, err, id)
+		require.NotNil(t, updated.Name)
+		assert.Equal(t, "renamed", *updated.Name)
+		body := puts()[len(puts())-1]
+		assert.Equal(t, `"`+id+`"`, string(body["_id"]))
+		assert.Equal(t, want, string(body["local_port"]), id)
+		assert.Equal(t, `"wireguard-server"`, string(body["vpn_type"]), id)
 	}
 }
 
