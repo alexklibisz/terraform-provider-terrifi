@@ -996,3 +996,80 @@ removed {
 		},
 	})
 }
+
+// TestAccNetwork_subnetRemovalRetainsValue removes subnet from the
+// configuration after it was set. The controller rejects an empty subnet, so
+// the provider keeps the controller's value: the apply succeeds, state and
+// controller keep the subnet, and later plans are clean. Setting subnet again
+// still changes it.
+func TestAccNetwork_subnetRemovalRetainsValue(t *testing.T) {
+	name := fmt.Sprintf("tfacc-net-subnet-%s", randomSuffix())
+	vlan := randomVLAN()
+	a, b := vlan/256, vlan%256
+	subnet := fmt.Sprintf("10.%d.%d.1/24", a, b)
+	changed := fmt.Sprintf("10.%d.%d.129/25", a, b)
+
+	config := func(name, subnet string) string {
+		line := ""
+		if subnet != "" {
+			line = fmt.Sprintf("subnet = %q", subnet)
+		}
+		return fmt.Sprintf(`
+resource "terrifi_network" "test" {
+  name    = %q
+  purpose = "corporate"
+  vlan_id = %d
+  %s
+}
+`, name, vlan, line)
+	}
+	checkController := func(want string) resource.TestCheckFunc {
+		return func(s *terraform.State) error {
+			_, _, _, n, err := testAccRawNetwork(s, "terrifi_network.test")
+			if err != nil {
+				return err
+			}
+			if n["ip_subnet"] != want {
+				return fmt.Errorf("controller ip_subnet = %v, want %q", n["ip_subnet"], want)
+			}
+			return nil
+		}
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { preCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config(name, subnet),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("terrifi_network.test", "subnet", subnet),
+					checkController(subnet),
+				),
+			},
+			// Removing subnet alone plans no change.
+			{Config: config(name, ""), PlanOnly: true},
+			// Removing subnet together with another change applies cleanly and
+			// keeps the subnet.
+			{
+				Config: config(name+"-renamed", ""),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("terrifi_network.test", "name", name+"-renamed"),
+					resource.TestCheckResourceAttr("terrifi_network.test", "subnet", subnet),
+					checkController(subnet),
+				),
+			},
+			{RefreshState: true, Check: resource.TestCheckResourceAttr("terrifi_network.test", "subnet", subnet)},
+			{Config: config(name+"-renamed", ""), PlanOnly: true},
+			// Setting subnet again still changes it on the controller.
+			{
+				Config: config(name+"-renamed", changed),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("terrifi_network.test", "subnet", changed),
+					checkController(changed),
+				),
+			},
+			{Config: config(name+"-renamed", changed), PlanOnly: true},
+		},
+	})
+}

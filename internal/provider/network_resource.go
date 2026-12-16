@@ -120,8 +120,16 @@ func (r *networkResource) Schema(
 			},
 
 			"subnet": schema.StringAttribute{
-				MarkdownDescription: "The subnet for the network in CIDR notation (e.g., `192.168.33.0/24`).",
-				Optional:            true,
+				MarkdownDescription: "The subnet for the network in CIDR notation (e.g., `192.168.33.0/24`). " +
+					"If omitted, the controller value is retained. " +
+					"Removing `subnet` from the configuration does not clear it on the controller, because the controller rejects an empty subnet.",
+				Optional: true,
+				// The controller rejects an empty ip_subnet, so a subnet cannot be
+				// cleared. Omission keeps the stored value instead of planning null.
+				Computed: true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			"network_group": schema.StringAttribute{
@@ -493,7 +501,7 @@ func (r *networkResource) modelToAPI(ctx context.Context, m *networkResourceMode
 		manual := "manual"
 		net.SettingPreference = &manual
 
-		if !m.Subnet.IsNull() {
+		if !m.Subnet.IsNull() && !m.Subnet.IsUnknown() {
 			subnet := m.Subnet.ValueString()
 			net.IPSubnet = &subnet
 		}
