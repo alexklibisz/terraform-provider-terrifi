@@ -21,6 +21,9 @@ updates:
     directories:
       - /
       - /unifi
+    # Allow time for compromised releases to be withdrawn before automatic HIL runs.
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: thursday
