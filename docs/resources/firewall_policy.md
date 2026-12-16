@@ -246,7 +246,7 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 | `source.ips` | Match an IPv4 subnet | ✅ | ✅ |
 | `source.mac_addresses` | Match a client MAC address | ✅ | ✅ |
 | `source.device_ids` | Match a managed client | ✅ | ✅ |
-| `destination.device_ids` | [Reject at plan time](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_destination_test.go) | ✅ | ✅ |
+| `destination.device_ids` | Reject at plan time | ✅ | ✅ |
 | `source.network_ids` | Match source networks | ✅ | ✅ |
 | `destination.network_ids` | Match destination networks | ✅ | ✅ |
 | `destination.port` | Match a specific port | ✅ | ✅ |
@@ -271,7 +271,7 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 
 Configuration acceptance tests run on both targets. Rows marked ❌ on both targets have no dedicated acceptance test for that usage.
 
-Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go).
+Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go), [firewall_policy_destination_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_destination_test.go).
 
 ## Import
 
