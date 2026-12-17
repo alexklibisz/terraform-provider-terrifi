@@ -150,3 +150,79 @@ func TestWLANUpdatePreservesUnmanagedSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestWLANAdvancedSettingsContract(t *testing.T) {
+	t.Run("unset settings are omitted", func(t *testing.T) {
+		b, err := json.Marshal(WLAN{Name: "x"})
+		require.NoError(t, err)
+		var actual map[string]any
+		require.NoError(t, json.Unmarshal(b, &actual))
+		for _, key := range []string{"l2_isolation", "mcastenhance_enabled", "proxy_arp", "bss_transition", "uapsd_enabled", "fast_roaming_enabled"} {
+			assert.NotContains(t, actual, key)
+		}
+	})
+
+	t.Run("set settings use controller keys", func(t *testing.T) {
+		on, off := true, false
+		b, err := json.Marshal(WLAN{
+			L2Isolation:             &on,
+			MulticastEnhanceEnabled: &off,
+			ProxyArp:                &on,
+			BssTransition:           &off,
+			UapsdEnabled:            &on,
+			FastRoamingEnabled:      &off,
+		})
+		require.NoError(t, err)
+		var actual map[string]any
+		require.NoError(t, json.Unmarshal(b, &actual))
+		assert.Equal(t, true, actual["l2_isolation"])
+		assert.Equal(t, false, actual["mcastenhance_enabled"])
+		assert.Equal(t, true, actual["proxy_arp"])
+		assert.Equal(t, false, actual["bss_transition"])
+		assert.Equal(t, true, actual["uapsd_enabled"])
+		assert.Equal(t, false, actual["fast_roaming_enabled"])
+	})
+
+	t.Run("decode controller response", func(t *testing.T) {
+		var w WLAN
+		require.NoError(t, json.Unmarshal([]byte(`{"l2_isolation":true,"mcastenhance_enabled":false,"proxy_arp":true,"bss_transition":true,"uapsd_enabled":false,"fast_roaming_enabled":true}`), &w))
+		require.NotNil(t, w.L2Isolation)
+		assert.True(t, *w.L2Isolation)
+		require.NotNil(t, w.MulticastEnhanceEnabled)
+		assert.False(t, *w.MulticastEnhanceEnabled)
+		require.NotNil(t, w.ProxyArp)
+		assert.True(t, *w.ProxyArp)
+		require.NotNil(t, w.BssTransition)
+		assert.True(t, *w.BssTransition)
+		require.NotNil(t, w.UapsdEnabled)
+		assert.False(t, *w.UapsdEnabled)
+		require.NotNil(t, w.FastRoamingEnabled)
+		assert.True(t, *w.FastRoamingEnabled)
+
+		var absent WLAN
+		require.NoError(t, json.Unmarshal([]byte(`{"name":"x"}`), &absent))
+		assert.Nil(t, absent.L2Isolation)
+		assert.Nil(t, absent.FastRoamingEnabled)
+	})
+}
+
+func TestWLANUpdatePreservesUnsetAdvancedSettings(t *testing.T) {
+	var updated map[string]json.RawMessage
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"meta":{"rc":"ok"},"data":[{"_id":"wlan-1","name":"before","l2_isolation":true,"bss_transition":true,"uapsd_enabled":true}]}`)
+			return
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&updated))
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"meta": map[string]string{"rc": "ok"}, "data": []any{updated}}))
+	}))
+	defer server.Close()
+	client := newTestClient(t, server.URL, false)
+	off := false
+	_, err := client.UpdateWLAN(t.Context(), "default", &WLAN{ID: "wlan-1", Name: "after", BssTransition: &off})
+	require.NoError(t, err)
+	assert.JSONEq(t, `true`, string(updated["l2_isolation"]), "unset setting keeps the stored value")
+	assert.JSONEq(t, `true`, string(updated["uapsd_enabled"]), "unset setting keeps the stored value")
+	assert.JSONEq(t, `false`, string(updated["bss_transition"]), "set setting overwrites the stored value")
+	assert.NotContains(t, updated, "proxy_arp", "unset setting absent from the stored object is not added")
+}
