@@ -695,14 +695,13 @@ func testAccRawNetwork(s *terraform.State, addr string) (*Client, string, string
 
 // unmanagedNetworkSettings are set outside Terraform and must survive updates.
 // They are a mix of fields the SDK marshals with defaults (mdns_enabled,
-// igmp_snooping, domain_name) and fields it doesn't marshal at all
-// (upnp_lan_enabled, ipv6_ra_preferred_lifetime). (setting_preference "auto"
-// is left out: in auto mode the controller itself recomputes igmp_snooping and
-// domain_name.)
+// igmp_snooping) and fields it doesn't marshal at all (upnp_lan_enabled,
+// ipv6_ra_preferred_lifetime). (setting_preference "auto" is left out: in auto
+// mode the controller itself recomputes igmp_snooping.) domain_name is managed
+// by the resource and covered by TestAccNetwork_domainName.
 var unmanagedNetworkSettings = map[string]any{
 	"mdns_enabled":               true,
 	"igmp_snooping":              true,
-	"domain_name":                "tfacc.example",
 	"upnp_lan_enabled":           true,
 	"ipv6_ra_preferred_lifetime": float64(7200),
 }

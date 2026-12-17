@@ -11,10 +11,12 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
@@ -24,9 +26,10 @@ import (
 )
 
 var (
-	_ resource.Resource                = &networkResource{}
-	_ resource.ResourceWithImportState = &networkResource{}
-	_ resource.ResourceWithModifyPlan  = &networkResource{}
+	_ resource.Resource                   = &networkResource{}
+	_ resource.ResourceWithImportState    = &networkResource{}
+	_ resource.ResourceWithModifyPlan     = &networkResource{}
+	_ resource.ResourceWithValidateConfig = &networkResource{}
 )
 
 // networkDeleteMu serializes network deletes. On delete, the controller
@@ -58,6 +61,10 @@ type networkResourceModel struct {
 	DHCPLease             types.Int64  `tfsdk:"dhcp_lease"`
 	DHCPDns               types.List   `tfsdk:"dhcp_dns"`
 	InternetAccessEnabled types.Bool   `tfsdk:"internet_access_enabled"`
+	DomainName            types.String `tfsdk:"domain_name"`
+	DHCPBootEnabled       types.Bool   `tfsdk:"dhcp_boot_enabled"`
+	DHCPBootServer        types.String `tfsdk:"dhcp_boot_server"`
+	DHCPBootFilename      types.String `tfsdk:"dhcp_boot_filename"`
 }
 
 func (r *networkResource) Metadata(
@@ -172,6 +179,42 @@ func (r *networkResource) Schema(
 				Optional:            true,
 				Computed:            true,
 				Default:             booldefault.StaticBool(true),
+			},
+
+			"domain_name": schema.StringAttribute{
+				MarkdownDescription: "The domain name handed to DHCP clients. Set to `\"\"` to clear it; omit to keep the controller value. Only valid for `corporate` networks.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+
+			"dhcp_boot_enabled": schema.BoolAttribute{
+				MarkdownDescription: "Whether DHCP network boot (PXE) is enabled. Setting `true` requires `dhcp_boot_server` and `dhcp_boot_filename`. Setting `false` keeps the boot server and filename on the controller. Omit to keep the controller value. Only valid for `corporate` networks.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+
+			"dhcp_boot_server": schema.StringAttribute{
+				MarkdownDescription: "The network boot server (`next-server`) handed to DHCP clients. The controller cannot clear this value, so it cannot be set to `\"\"`, and omitting it keeps the controller value. Only valid for `corporate` networks.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+
+			"dhcp_boot_filename": schema.StringAttribute{
+				MarkdownDescription: "The network boot file name handed to DHCP clients. The controller cannot clear this value, so it cannot be set to `\"\"`, and omitting it keeps the controller value. Only valid for `corporate` networks.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 		},
 	}
@@ -341,31 +384,125 @@ func (r *networkResource) ModifyPlan(
 		return
 	}
 
+	var config networkResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	// vlan-only networks carry no IP configuration or DHCP. Null out those
 	// fields so schema defaults (e.g. dhcp_lease=86400) don't produce a
 	// perpetual plan diff against the API response, which omits them entirely.
-	plan.Subnet = types.StringNull()
-	plan.DHCPEnabled = types.BoolValue(false)
-	plan.DHCPStart = types.StringNull()
-	plan.DHCPStop = types.StringNull()
-	plan.DHCPLease = types.Int64Null()
-	plan.DHCPDns = types.ListNull(types.StringType)
+	// Leave values that are unknown at plan time alone: Terraform rejects a
+	// known plan value for an unknown configuration value, and the unknown
+	// may still resolve to null (for example a reference to an unset
+	// computed attribute).
+	if !config.Subnet.IsUnknown() {
+		plan.Subnet = types.StringNull()
+	}
+	if !config.DHCPEnabled.IsUnknown() {
+		plan.DHCPEnabled = types.BoolValue(false)
+	}
+	if !config.DHCPStart.IsUnknown() {
+		plan.DHCPStart = types.StringNull()
+	}
+	if !config.DHCPStop.IsUnknown() {
+		plan.DHCPStop = types.StringNull()
+	}
+	if !config.DHCPLease.IsUnknown() {
+		plan.DHCPLease = types.Int64Null()
+	}
+	if !config.DHCPDns.IsUnknown() {
+		plan.DHCPDns = types.ListNull(types.StringType)
+	}
+	// ValidateConfig rejects configured (known) domain and boot values for
+	// vlan-only, so these only replace computed placeholders; deferred
+	// unknown values are preserved for the same reason as above.
+	if !config.DomainName.IsUnknown() {
+		plan.DomainName = types.StringNull()
+	}
+	if !config.DHCPBootEnabled.IsUnknown() {
+		plan.DHCPBootEnabled = types.BoolNull()
+	}
+	if !config.DHCPBootServer.IsUnknown() {
+		plan.DHCPBootServer = types.StringNull()
+	}
+	if !config.DHCPBootFilename.IsUnknown() {
+		plan.DHCPBootFilename = types.StringNull()
+	}
 
 	// internet_access_enabled is not meaningful for vlan-only networks. Override
 	// the schema default (true) to false — but only when the user did not
 	// explicitly set the field in their config. If the user set it explicitly we
 	// must leave the plan value alone or Terraform will reject the plan with
 	// "planned value does not match config value".
-	var config networkResourceModel
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
 	if config.InternetAccessEnabled.IsNull() {
 		plan.InternetAccessEnabled = types.BoolValue(false)
 	}
 
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
+}
+
+func (r *networkResource) ValidateConfig(
+	ctx context.Context,
+	req resource.ValidateConfigRequest,
+	resp *resource.ValidateConfigResponse,
+) {
+	var m networkResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(validateNetworkModel(&m)...)
+}
+
+// validateNetworkModel catches domain and network boot configurations the
+// controller rejects with a 400 (or cannot represent) at plan time.
+func validateNetworkModel(m *networkResourceModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+	configured := func(v attr.Value) bool { return !v.IsNull() && !v.IsUnknown() }
+
+	if m.Purpose.ValueString() == "vlan-only" {
+		for name, v := range map[string]attr.Value{
+			"domain_name":        m.DomainName,
+			"dhcp_boot_enabled":  m.DHCPBootEnabled,
+			"dhcp_boot_server":   m.DHCPBootServer,
+			"dhcp_boot_filename": m.DHCPBootFilename,
+		} {
+			if configured(v) {
+				diags.AddAttributeError(path.Root(name), "Invalid Attribute Combination",
+					fmt.Sprintf("`%s` is only valid for `corporate` networks; `vlan-only` networks have no DHCP server.", name))
+			}
+		}
+		return diags
+	}
+
+	// The controller rejects an empty boot server (api.err.BootServerInvalid)
+	// or filename (api.err.InvalidPayload), even with network boot disabled.
+	for name, v := range map[string]types.String{
+		"dhcp_boot_server":   m.DHCPBootServer,
+		"dhcp_boot_filename": m.DHCPBootFilename,
+	} {
+		if configured(v) && v.ValueString() == "" {
+			diags.AddAttributeError(path.Root(name), "Invalid Attribute Value",
+				fmt.Sprintf("`%s` cannot be cleared: the controller rejects an empty value. Omit it to keep the controller value.", name))
+		}
+	}
+
+	// Enabling network boot without a filename fails with
+	// api.err.BootFilenameInvalid; require both values in configuration.
+	if configured(m.DHCPBootEnabled) && m.DHCPBootEnabled.ValueBool() {
+		for name, v := range map[string]types.String{
+			"dhcp_boot_server":   m.DHCPBootServer,
+			"dhcp_boot_filename": m.DHCPBootFilename,
+		} {
+			if v.IsNull() {
+				diags.AddAttributeError(path.Root(name), "Missing Attribute Configuration",
+					fmt.Sprintf("`%s` is required when `dhcp_boot_enabled` is true.", name))
+			}
+		}
+	}
+	return diags
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +539,18 @@ func (r *networkResource) applyPlanToState(plan, state *networkResourceModel) {
 	}
 	if !plan.InternetAccessEnabled.IsNull() && !plan.InternetAccessEnabled.IsUnknown() {
 		state.InternetAccessEnabled = plan.InternetAccessEnabled
+	}
+	if !plan.DomainName.IsNull() && !plan.DomainName.IsUnknown() {
+		state.DomainName = plan.DomainName
+	}
+	if !plan.DHCPBootEnabled.IsNull() && !plan.DHCPBootEnabled.IsUnknown() {
+		state.DHCPBootEnabled = plan.DHCPBootEnabled
+	}
+	if !plan.DHCPBootServer.IsNull() && !plan.DHCPBootServer.IsUnknown() {
+		state.DHCPBootServer = plan.DHCPBootServer
+	}
+	if !plan.DHCPBootFilename.IsNull() && !plan.DHCPBootFilename.IsUnknown() {
+		state.DHCPBootFilename = plan.DHCPBootFilename
 	}
 }
 
@@ -459,6 +608,19 @@ func (r *networkResource) managedFields(ctx context.Context, m *networkResourceM
 	}
 	if set(m.InternetAccessEnabled) {
 		f["internet_access_enabled"] = m.InternetAccessEnabled.ValueBool()
+	}
+	// A known "" clears the domain name; the controller accepts it.
+	if set(m.DomainName) {
+		f["domain_name"] = m.DomainName.ValueString()
+	}
+	if set(m.DHCPBootEnabled) {
+		f["dhcpd_boot_enabled"] = m.DHCPBootEnabled.ValueBool()
+	}
+	if set(m.DHCPBootServer) {
+		f["dhcpd_boot_server"] = m.DHCPBootServer.ValueString()
+	}
+	if set(m.DHCPBootFilename) {
+		f["dhcpd_boot_filename"] = m.DHCPBootFilename.ValueString()
 	}
 	return f
 }
@@ -541,6 +703,21 @@ func (r *networkResource) modelToAPI(ctx context.Context, m *networkResourceMode
 
 		if !m.InternetAccessEnabled.IsNull() {
 			net.InternetAccessEnabled = m.InternetAccessEnabled.ValueBool()
+		}
+
+		// Unknown values are left out so the controller default applies; a
+		// known "" domain name is sent to create the network without one.
+		if !m.DomainName.IsNull() && !m.DomainName.IsUnknown() {
+			net.DomainName = m.DomainName.ValueStringPointer()
+		}
+		if !m.DHCPBootEnabled.IsNull() && !m.DHCPBootEnabled.IsUnknown() {
+			net.DHCPDBootEnabled = m.DHCPBootEnabled.ValueBoolPointer()
+		}
+		if !m.DHCPBootServer.IsNull() && !m.DHCPBootServer.IsUnknown() {
+			net.DHCPDBootServer = m.DHCPBootServer.ValueStringPointer()
+		}
+		if !m.DHCPBootFilename.IsNull() && !m.DHCPBootFilename.IsUnknown() {
+			net.DHCPDBootFilename = m.DHCPBootFilename.ValueStringPointer()
 		}
 	}
 
@@ -632,6 +809,17 @@ func (r *networkResource) apiToModel(ctx context.Context, net *unifi.Network, m 
 		}
 
 		m.InternetAccessEnabled = types.BoolValue(net.InternetAccessEnabled)
+
+		// An absent or empty domain name reads as "" so `domain_name = ""`
+		// stays consistent through apply, refresh, and import.
+		domain := ""
+		if net.DomainName != nil {
+			domain = *net.DomainName
+		}
+		m.DomainName = types.StringValue(domain)
+		m.DHCPBootEnabled = types.BoolValue(net.DHCPDBootEnabled != nil && *net.DHCPDBootEnabled)
+		m.DHCPBootServer = nonEmptyStringOrNull(net.DHCPDBootServer)
+		m.DHCPBootFilename = nonEmptyStringOrNull(net.DHCPDBootFilename)
 	} else {
 		// vlan-only: null out all IP/DHCP fields.
 		m.Subnet = types.StringNull()
@@ -644,6 +832,10 @@ func (r *networkResource) apiToModel(ctx context.Context, net *unifi.Network, m 
 		// Store false so it matches what ModifyPlan produces, avoiding a
 		// perpetual diff after import or refresh.
 		m.InternetAccessEnabled = types.BoolValue(false)
+		m.DomainName = types.StringNull()
+		m.DHCPBootEnabled = types.BoolNull()
+		m.DHCPBootServer = types.StringNull()
+		m.DHCPBootFilename = types.StringNull()
 	}
 }
 

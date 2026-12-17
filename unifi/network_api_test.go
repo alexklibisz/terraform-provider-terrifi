@@ -283,3 +283,28 @@ func TestUpdateNetworkManaged_PreservesWireGuardLocalPortEncoding(t *testing.T) 
 		assert.Equal(t, `"wireguard-server"`, string(body["vpn_type"]), id)
 	}
 }
+
+// TestNetworkDomainAndBootJSON checks the wire names of the DHCP domain and
+// network boot fields, and that an explicit empty domain name is serialized.
+func TestNetworkDomainAndBootJSON(t *testing.T) {
+	var n Network
+	require.NoError(t, json.Unmarshal([]byte(`{"domain_name":"lan.example","dhcpd_boot_enabled":true,"dhcpd_boot_server":"192.0.2.10","dhcpd_boot_filename":"pxelinux.0"}`), &n))
+	require.NotNil(t, n.DomainName)
+	assert.Equal(t, "lan.example", *n.DomainName)
+	require.NotNil(t, n.DHCPDBootEnabled)
+	assert.True(t, *n.DHCPDBootEnabled)
+	require.NotNil(t, n.DHCPDBootServer)
+	assert.Equal(t, "192.0.2.10", *n.DHCPDBootServer)
+	require.NotNil(t, n.DHCPDBootFilename)
+	assert.Equal(t, "pxelinux.0", *n.DHCPDBootFilename)
+
+	empty := ""
+	b, err := json.Marshal(Network{DomainName: &empty})
+	require.NoError(t, err)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(b, &body))
+	assert.Equal(t, "", body["domain_name"])
+	for _, k := range []string{"dhcpd_boot_enabled", "dhcpd_boot_server", "dhcpd_boot_filename"} {
+		assert.NotContains(t, body, k, "unset boot fields must not be sent")
+	}
+}
