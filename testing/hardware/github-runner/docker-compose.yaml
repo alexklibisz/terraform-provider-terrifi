@@ -4,8 +4,8 @@
 # single job, and it exits. The `supervisor` service then removes that container and starts a new
 # one from the image, so nothing a job writes (Go caches, the tool cache,
 # ~/.config) reaches the next job. A Docker restart policy on the runner would
-# reuse the old container's filesystem instead. Approved fork PRs run code
-# here, and later jobs hold the HIL state credentials.
+# reuse the old container's filesystem instead. Approved fork PRs and automatic
+# Dependabot PRs run code here, and later jobs hold the HIL state credentials.
 #
 # Only the supervisor gets the host Docker socket, which is equivalent to root
 # on the runner VM, and the ACCESS_TOKEN that registers runners. It runs
