@@ -316,7 +316,12 @@ func (r *clientDeviceResource) Read(
 	r.apiToModel(apiObj, &state, site)
 	if !importing {
 		state.ClientGroupIDs = priorGroupIDs
-		state.NetworkID = priorNetworkID
+		// Keep a network_id already in state, and keep it null when the
+		// controller's network_id comes from network_override_id. Fill an absent
+		// value only from the read-only fallback for UI-created reservations.
+		if !priorNetworkID.IsNull() || apiObj.NetworkID != "" {
+			state.NetworkID = priorNetworkID
+		}
 	}
 
 	// Read fingerprint override via the v2 client info API. This may fail for
@@ -679,7 +684,7 @@ func (r *clientDeviceResource) apiToModel(c *unifi.Client, m *clientDeviceResour
 	// Only populate fixed IP when the controller says it's enabled and has a value.
 	if c.UseFixedIP && c.FixedIP != "" {
 		m.FixedIP = types.StringValue(c.FixedIP)
-		m.NetworkID = stringValueOrNull(c.NetworkID)
+		m.NetworkID = stringValueOrNull(c.ReservationNetworkID())
 	} else {
 		m.FixedIP = types.StringNull()
 		m.NetworkID = types.StringNull()
