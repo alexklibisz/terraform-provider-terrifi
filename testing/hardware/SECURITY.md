@@ -134,7 +134,7 @@ The workflows rely on these guarantees:
 - Each job gets a fresh container with a single-use just-in-time (JIT) runner configuration, not the registration token.
 - Jobs run as a non-root user without sudo or access to the Docker socket.
 - The runner image trusts the controller's self-signed certificate so jobs can verify TLS to `unifi.local`.
-- Go, Task, and OpenTofu are installed in the runner image, pinned by version, so jobs download no tools.
+- Go, Task, and OpenTofu are installed in the runner image, pinned by version. If `go.mod` needs a newer Go than the image has, Go downloads that toolchain itself (`GOTOOLCHAIN=auto`) until the image is rebuilt.
 - Jobs fetch Go modules through a shared caching proxy of `proxy.golang.org`, which they can fill but cannot change.
 - The runner stays off the tailnet.
 
@@ -188,18 +188,20 @@ Work on the lab hosts, including the runner, the controller, and its certificate
    - Repository permissions: Administration, read and write. Nothing else.
 2. While no HIL job is running, give the new token to the lab maintainer, and wait for them to confirm that the runner restarted with it.
 3. Under Settings, then Actions, then Runners, confirm the runner is listed as Idle.
-4. Run a short manual HIL run twice, starting the second after the first finishes. The second run proves the runner can register again after a job, with the new token:
+4. Run a short manual HIL run twice, starting the second after the first finishes. The second run proves the runner can register again after a job:
 
    ```sh
    gh workflow run ci-hil.yaml --ref main -f test_filter='^TestAccFirewallGroup_portGroup$'
    ```
 
-5. Revoke the old token only after both runs pass. A runner still using it would stop registering, and HIL jobs would queue until it gets the new one.
+5. Revoke the old token only after both runs pass.
+6. Run one more short manual HIL run. Both tokens worked until now, so this run is what proves the runner uses the new one; if it queues without starting, the runner still has the old token.
 
 ### When HIL Jobs Fail TLS Verification
 
-A HIL job that fails with `x509: certificate signed by unknown authority` means the controller's certificate changed, for example after a reinstall or an upgrade, and no longer matches the copy the runner image trusts.
-Ask the lab maintainer to refresh the runner's trusted copy, then rerun the job.
+A HIL job that fails with `x509: certificate signed by unknown authority` may mean the controller's certificate changed, for example after a reinstall or an upgrade, and no longer matches the copy the runner image trusts.
+It may also mean that something on the HIL network answered for `unifi.local` in the controller's place, which is what the verification guards against.
+Ask the lab maintainer to check the certificate the controller presents over a path that authenticates the controller itself, not the HIL network, before the runner trusts it, then rerun the job.
 
 ### Testing Changes to the Routing
 
