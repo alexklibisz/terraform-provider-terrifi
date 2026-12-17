@@ -59,6 +59,46 @@ resource "terrifi_firewall_policy" "allow_https" {
 }
 ```
 
+### Allow a port list and range
+
+```terraform
+resource "terrifi_firewall_policy" "allow_web" {
+  name     = "Allow web and media"
+  action   = "ALLOW"
+  protocol = "tcp"
+
+  source {
+    zone_id = terrifi_firewall_zone.trusted.id
+  }
+
+  destination {
+    zone_id            = terrifi_firewall_zone.servers.id
+    port_matching_type = "SPECIFIC"
+    ports              = ["80", "443", "8000-8100"]
+  }
+}
+```
+
+### Allow ping
+
+```terraform
+resource "terrifi_firewall_policy" "allow_ping" {
+  name          = "Allow ping"
+  action        = "ALLOW"
+  ip_version    = "IPV4"
+  protocol      = "icmp"
+  icmp_typename = "ECHO_REQUEST"
+
+  source {
+    zone_id = terrifi_firewall_zone.trusted.id
+  }
+
+  destination {
+    zone_id = terrifi_firewall_zone.servers.id
+  }
+}
+```
+
 ### Block with port group exception
 
 ```terraform
@@ -170,6 +210,8 @@ resource "terrifi_firewall_policy" "holiday_block" {
 - `enabled` (Boolean) — Whether the policy is enabled. Default: `true`.
 - `ip_version` (String) — IP version to match. Valid values: `BOTH`, `IPV4`, `IPV6`. Default: `BOTH`.
 - `protocol` (String) — Protocol to match. Valid values: `all`, `tcp`, `udp`, `tcp_udp`, `icmp`, `icmpv6`. Default: `all`.
+- `icmp_typename` (String) — ICMP type to match, as the controller names it, e.g. `ANY` or `ECHO_REQUEST`. When omitted, the controller's value is kept, or chosen by the controller when the policy is created or its `protocol` changes. To match every ICMP type again, set it to `ANY`. The provider checks only the form of the name, an upper-case identifier, and the controller rejects names it does not know.
+- `icmp_v6_typename` (String) — ICMPv6 type to match, with the same naming and behavior as `icmp_typename`.
 - `connection_state_type` (String) — Connection state type. Valid values: `ALL`, `RESPOND_ONLY`, `CUSTOM`. When set to `CUSTOM`, specify individual states via `connection_states`. Default: `ALL`.
 - `connection_states` (Set of String) — Connection states to match (e.g. `NEW`, `ESTABLISHED`, `RELATED`, `INVALID`).
 - `match_ipsec` (Boolean) — Whether to match IPsec traffic. Default: `false`.
@@ -194,8 +236,9 @@ Check any expressions that test these attributes for `null`.
 - `mac_addresses` (Set of String) — MAC addresses to match. **Note:** Currently only supported in the `source` block. The UniFi v2 API uses different enum types for source vs. destination matching targets, and the destination enum does not include `MAC` (see [#69](https://github.com/alexklibisz/terraform-provider-terrifi/issues/69)).
 - `network_ids` (Set of String) — Network IDs to match.
 - `device_ids` (Set of String) — Client device MAC addresses to match. Use the `mac` attribute from `terrifi_client_device` resources.
-- `port_matching_type` (String) — Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. Default: `ANY`. Automatically derived when `port` or `port_group_id` is set.
+- `port_matching_type` (String) — Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. Default: `ANY`. Automatically derived when `port` or `port_group_id` is set. Set it to `SPECIFIC` when `ports` is set.
 - `port` (Number) — Specific port number (when `port_matching_type` is `SPECIFIC`).
+- `ports` (Set of String) — Port list or range (when `port_matching_type` is `SPECIFIC`), e.g. `["80", "443", "8000-8100"]`. Each entry is a port number from 1 to 65535 or a range such as `8000-8100`. A single port number belongs in `port`, so a set with one entry must be a range. Set `port_matching_type` to `SPECIFIC` alongside it. Conflicts with `port` and `port_group_id`.
 - `port_group_id` (String) — Port group ID (when `port_matching_type` is `OBJECT`).
 - `match_opposite_ports` (Boolean) — Inverts the port matching. When `true` and action is `ALLOW`, all ports _except_ the specified ones are allowed. When `true` and action is `BLOCK`, all ports _except_ the specified ones are blocked.
 - `match_opposite_ips` (Boolean) — Inverts the match on `ips` or `network_ids`. When `true` and action is `ALLOW`, everything _except_ the specified IPs or networks is allowed. When `true` and action is `BLOCK`, everything _except_ the specified IPs or networks is blocked.
@@ -237,6 +280,11 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 | `protocol` | Set to `icmp` | ✅ | ✅ |
 | `protocol` | Set to `icmpv6` | ✅ | ✅ |
 | `protocol` | Set to `tcp_udp` | ❌ | ❌ |
+| `icmp_typename` | Set to `ECHO_REQUEST` | ✅ | ✅ |
+| `icmp_typename` | Omit on an unrelated update to keep the type | ✅ | ✅ |
+| `icmp_typename` | Change the type | ✅ | ✅ |
+| `icmp_typename` | Set to `ANY` | ✅ | ✅ |
+| `icmp_v6_typename` | Set to `ECHO_REQUEST` | ✅ | ✅ |
 | `connection_state_type` | Set to `CUSTOM` | ✅ | ✅ |
 | `connection_state_type` | Remove to restore `ALL` | ✅ | ✅ |
 | `connection_state_type` | Set to `RESPOND_ONLY` | ❌ | ❌ |
@@ -260,6 +308,10 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 | `source.network_ids` | Match source networks | ✅ | ✅ |
 | `destination.network_ids` | Match destination networks | ✅ | ✅ |
 | `destination.port` | Match a specific port | ✅ | ✅ |
+| `destination.ports` | Match a port list | ✅ | ✅ |
+| `destination.ports` | Mix a range into a port list | ✅ | ✅ |
+| `destination.ports` | Replace with a single `port` and back | ✅ | ✅ |
+| `source.ports` | Match a source port range | ✅ | ✅ |
 | `destination.port_matching_type` | Set to `SPECIFIC` | ✅ | ✅ |
 | `destination.port_matching_type` | Set to `OBJECT` | ✅ | ✅ |
 | `source.port_group_id` | Match a source port group | ✅ | ✅ |
@@ -281,7 +333,7 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 
 Configuration acceptance tests run on both targets. Rows marked ❌ on both targets have no dedicated acceptance test for that usage.
 
-Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go), [firewall_policy_bool_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_bool_test.go).
+Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go), [firewall_policy_bool_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_bool_test.go), and [firewall_policy_icmp_ports_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_icmp_ports_test.go).
 
 ## Import
 
