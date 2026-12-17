@@ -4,6 +4,10 @@ Terrifi's hardware-in-the-loop (HIL) tests run on a self-hosted GitHub Actions r
 A self-hosted UniFi OS Server manages a Gateway Lite, a USW Flex Mini switch, and an AC Pro access point.
 The lab hosts are maintained outside this repository.
 
+The acceptance tests also run against a Simulated target: UniFi OS Server on a disposable GitHub-hosted runner, with no adopted devices.
+The HIL target adds what needs real hardware, such as adopted devices and switch ports.
+Neither target covers initial setup, such as factory resets and device adoption.
+
 <img src="hardware.jpg" alt="The UniFi hardware used for acceptance tests" height="420">
 
 The switch reserves ports 4 and 5 for port lifecycle tests.
@@ -19,6 +23,8 @@ See [validation coverage](../../docs/guides/validation-coverage.md) for what eac
 ## Running HIL Tests
 
 `CI - HIL` runs nightly and on PRs targeting `main` that change Go source, either Go module's `go.mod` or `go.sum`, workflows, or the Terraform baseline.
+The filter uses the whole PR diff, so a later documentation-only push to such a PR runs HIL again.
+PRs that change none of these, such as documentation-only PRs, skip HIL; run it manually when such a change needs hardware validation.
 Same-repository PRs run automatically, including Dependabot updates.
 Forks require approval on every push.
 Both fork and Dependabot runs reset the controller using the baseline from `main`.

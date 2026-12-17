@@ -134,6 +134,8 @@ The workflows rely on these guarantees:
 - Each job gets a fresh container with a single-use just-in-time (JIT) runner configuration, not the registration token.
 - Jobs run as a non-root user without sudo or access to the Docker socket.
 - The runner image trusts the controller's self-signed certificate so jobs can verify TLS to `unifi.local`.
+- Go, Task, and OpenTofu are installed in the runner image, pinned by version, so jobs download no tools.
+- Jobs fetch Go modules through a shared caching proxy of `proxy.golang.org`, which they can fill but cannot change.
 - The runner stays off the tailnet.
 
 ## Repository Settings
@@ -184,15 +186,20 @@ Work on the lab hosts, including the runner, the controller, and its certificate
    - Expiration: about a year. Set a reminder to rotate it before then.
    - Repository access: only `terraform-provider-terrifi`.
    - Repository permissions: Administration, read and write. Nothing else.
-2. Coordinate the token change with the lab maintainer while no HIL job is running.
+2. While no HIL job is running, give the new token to the lab maintainer, and wait for them to confirm that the runner restarted with it.
 3. Under Settings, then Actions, then Runners, confirm the runner is listed as Idle.
-4. Run a short manual HIL run twice, starting the second after the first finishes. The second run proves the runner can register again after a job:
+4. Run a short manual HIL run twice, starting the second after the first finishes. The second run proves the runner can register again after a job, with the new token:
 
    ```sh
    gh workflow run ci-hil.yaml --ref main -f test_filter='^TestAccFirewallGroup_portGroup$'
    ```
 
-5. Revoke the old token.
+5. Revoke the old token only after both runs pass. A runner still using it would stop registering, and HIL jobs would queue until it gets the new one.
+
+### When HIL Jobs Fail TLS Verification
+
+A HIL job that fails with `x509: certificate signed by unknown authority` means the controller's certificate changed, for example after a reinstall or an upgrade, and no longer matches the copy the runner image trusts.
+Ask the lab maintainer to refresh the runner's trusted copy, then rerun the job.
 
 ### Testing Changes to the Routing
 

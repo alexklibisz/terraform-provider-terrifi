@@ -99,8 +99,10 @@ jobs:
       # forks and Dependabot) always reset using main. Untrusted code never
       # runs with state credentials.
       BASELINE_REF: ${{ inputs.untrusted_pr && 'main' || inputs.ref }}
-      # The runner image trusts the controller's self-signed certificate for unifi.local.
-      # Runner containers resolve it to the controller's LAN address so API traffic stays on the HIL LAN.
+      # The runner image trusts the controller's self-signed certificate for
+      # unifi.local, and runner containers resolve that name to the
+      # controller's LAN address, so TLS is verified and API traffic stays on
+      # the HIL LAN.
       UNIFI_API: https://unifi.local:11443
       UNIFI_API_KEY: ${{ secrets.unifi_api_key }}
     # Reused by cleanup-after through the YAML alias.
@@ -155,8 +157,10 @@ jobs:
       - self-hosted
       - terrifi-hardware-test
     env:
-      # The runner image trusts the controller's self-signed certificate for unifi.local.
-      # Runner containers resolve it to the controller's LAN address so API traffic stays on the HIL LAN.
+      # The runner image trusts the controller's self-signed certificate for
+      # unifi.local, and runner containers resolve that name to the
+      # controller's LAN address, so TLS is verified and API traffic stays on
+      # the HIL LAN.
       UNIFI_API: https://unifi.local:11443
       UNIFI_API_KEY: ${{ secrets.unifi_api_key }}
     steps:
@@ -217,8 +221,10 @@ jobs:
       # Pin to the commit cleanup-before used, so a push to main mid-run
       # cannot change the baseline.
       BASELINE_REF: ${{ needs.cleanup-before.outputs.baseline_sha }}
-      # The runner image trusts the controller's self-signed certificate for unifi.local.
-      # Runner containers resolve it to the controller's LAN address so API traffic stays on the HIL LAN.
+      # The runner image trusts the controller's self-signed certificate for
+      # unifi.local, and runner containers resolve that name to the
+      # controller's LAN address, so TLS is verified and API traffic stays on
+      # the HIL LAN.
       UNIFI_API: https://unifi.local:11443
       UNIFI_API_KEY: ${{ secrets.unifi_api_key }}
     steps: *reset-steps
