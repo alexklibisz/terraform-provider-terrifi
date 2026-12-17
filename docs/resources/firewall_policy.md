@@ -194,7 +194,7 @@ Check any expressions that test these attributes for `null`.
 - `mac_addresses` (Set of String) — MAC addresses to match. **Note:** Currently only supported in the `source` block. The UniFi v2 API uses different enum types for source vs. destination matching targets, and the destination enum does not include `MAC` (see [#69](https://github.com/alexklibisz/terraform-provider-terrifi/issues/69)).
 - `network_ids` (Set of String) — Network IDs to match.
 - `device_ids` (Set of String) — Client device MAC addresses to match. Use the `mac` attribute from `terrifi_client_device` resources.
-- `port_matching_type` (String) — Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. Default: `ANY`. Automatically derived when `port` or `port_group_id` is set.
+- `port_matching_type` (String) — Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. When omitted, it is `OBJECT` if `port_group_id` is set, `SPECIFIC` if only `port` is set, and `ANY` otherwise. The plan shows `(known after apply)` while the `port` or `port_group_id` it depends on is not yet known.
 - `port` (Number) — Specific port number (when `port_matching_type` is `SPECIFIC`).
 - `port_group_id` (String) — Port group ID (when `port_matching_type` is `OBJECT`).
 - `match_opposite_ports` (Boolean) — Inverts the port matching. When `true` and action is `ALLOW`, all ports _except_ the specified ones are allowed. When `true` and action is `BLOCK`, all ports _except_ the specified ones are blocked.
@@ -259,11 +259,19 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 | `destination.device_ids` | [Reject at plan time](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_destination_test.go) | ✅ | ✅ |
 | `source.network_ids` | Match source networks | ✅ | ✅ |
 | `destination.network_ids` | Match destination networks | ✅ | ✅ |
+| `source.port` | Match a specific source port | ✅ | ✅ |
 | `destination.port` | Match a specific port | ✅ | ✅ |
+| `destination.port` | Change the port number | ✅ | ✅ |
+| `destination.port` | Remove to restore `ANY` port matching | ✅ | ✅ |
+| `source.port_matching_type` | Omit with `port` to derive `SPECIFIC` | ✅ | ✅ |
+| `source.port_matching_type` | Omit with `port_group_id` to derive `OBJECT` | ✅ | ✅ |
 | `destination.port_matching_type` | Set to `SPECIFIC` | ✅ | ✅ |
 | `destination.port_matching_type` | Set to `OBJECT` | ✅ | ✅ |
+| `destination.port_matching_type` | Omit with `port` to derive `SPECIFIC` | ✅ | ✅ |
+| `destination.port_matching_type` | Omit with `port_group_id` to derive `OBJECT` | ✅ | ✅ |
 | `source.port_group_id` | Match a source port group | ✅ | ✅ |
 | `destination.port_group_id` | Match a destination port group | ✅ | ✅ |
+| `destination.port_group_id` | Replace with a specific port | ✅ | ✅ |
 | `source.match_opposite_ports` | Invert source port-group matching | ✅ | ✅ |
 | `destination.match_opposite_ports` | Invert destination port matching | ✅ | ✅ |
 | `source.match_opposite_ips` | Invert source IP matching | ✅ | ✅ |

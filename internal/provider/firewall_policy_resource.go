@@ -146,10 +146,9 @@ func (r *firewallPolicyResource) Schema(
 			Optional:            true,
 		},
 		"port_matching_type": schema.StringAttribute{
-			MarkdownDescription: "Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. Default: `ANY`. Automatically derived when `port` or `port_group_id` is set.",
+			MarkdownDescription: "Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. When omitted, it is `OBJECT` if `port_group_id` is set, `SPECIFIC` if only `port` is set, and `ANY` otherwise.",
 			Optional:            true,
 			Computed:            true,
-			Default:             stringdefault.StaticString("ANY"),
 			Validators: []validator.String{
 				stringvalidator.OneOf("ANY", "SPECIFIC", "OBJECT"),
 			},
@@ -535,8 +534,22 @@ func (r *firewallPolicyResource) ModifyPlan(
 	req resource.ModifyPlanRequest,
 	resp *resource.ModifyPlanResponse,
 ) {
-	// Skip if provider not yet configured, or during destroy (plan is null).
-	if r.client == nil || req.Plan.Raw.IsNull() {
+	// Nothing to plan during destroy.
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+
+	// Port matching derivation needs only the config and plan, so it runs
+	// before the provider-dependent checks below.
+	for _, endpoint := range []string{"source", "destination"} {
+		resp.Diagnostics.Append(planPortMatchingType(ctx, req, resp, endpoint)...)
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	// Skip if provider not yet configured.
+	if r.client == nil {
 		return
 	}
 
@@ -583,6 +596,60 @@ func (r *firewallPolicyResource) ModifyPlan(
 			"create_allow_respond is not supported for policies targeting the external zone. "+
 				"UniFi handles WAN return traffic at the stateful firewall level automatically.",
 		)
+	}
+}
+
+// planPortMatchingType sets the planned port_matching_type of the given
+// endpoint block when the configuration omits it.
+// The attribute carries no schema default on purpose: a static default makes
+// the plan differ from the applied state whenever port or port_group_id comes
+// out at another value, and for any plan that differs the framework then marks
+// every computed attribute with a null configuration value, including index, as
+// unknown. ModifyPlan runs after that pass, so the policy would come back with
+// a non-empty plan right after a clean apply.
+// The controller request derives SPECIFIC from port and OBJECT from
+// port_group_id (see unifi.ResolvePortMatchingType), so the plan derives the
+// same value here.
+// An explicitly configured value, including an unknown one, is kept as is.
+func planPortMatchingType(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse, endpoint string) diag.Diagnostics {
+	var diags diag.Diagnostics
+	var configured types.Object
+	diags.Append(req.Config.GetAttribute(ctx, path.Root(endpoint), &configured)...)
+	if diags.HasError() || configured.IsNull() || configured.IsUnknown() {
+		return diags
+	}
+
+	var configType, portGroupID types.String
+	var port types.Int64
+	typePath := path.Root(endpoint).AtName("port_matching_type")
+	diags.Append(req.Config.GetAttribute(ctx, typePath, &configType)...)
+	diags.Append(resp.Plan.GetAttribute(ctx, path.Root(endpoint).AtName("port"), &port)...)
+	diags.Append(resp.Plan.GetAttribute(ctx, path.Root(endpoint).AtName("port_group_id"), &portGroupID)...)
+	if diags.HasError() || !configType.IsNull() {
+		return diags
+	}
+
+	diags.Append(resp.Plan.SetAttribute(ctx, typePath, derivePortMatchingType(port, portGroupID))...)
+	return diags
+}
+
+// derivePortMatchingType returns the port_matching_type the controller request
+// will use for the given port and port_group_id, mirroring
+// unifi.ResolvePortMatchingType: a port group wins over a port.
+// It returns an unknown value when the outcome depends on an unknown input,
+// and ANY when neither is set.
+func derivePortMatchingType(port types.Int64, portGroupID types.String) types.String {
+	switch {
+	case portGroupID.IsUnknown():
+		return types.StringUnknown()
+	case portGroupID.ValueString() != "":
+		return types.StringValue("OBJECT")
+	case port.IsUnknown():
+		return types.StringUnknown()
+	case !port.IsNull():
+		return types.StringValue("SPECIFIC")
+	default:
+		return types.StringValue("ANY")
 	}
 }
 
