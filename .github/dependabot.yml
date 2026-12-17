@@ -1,22 +1,5 @@
 version: 2
 updates:
-  - package-ecosystem: docker-compose
-    directory: /testing/hardware/github-runner
-    schedule:
-      interval: weekly
-      day: thursday
-      time: "09:00"
-      timezone: America/Los_Angeles
-
-  # Go and OpenTofu in the HIL runner image. Redeploy the runner after merging.
-  - package-ecosystem: docker
-    directory: /testing/hardware/github-runner
-    schedule:
-      interval: weekly
-      day: thursday
-      time: "09:00"
-      timezone: America/Los_Angeles
-
   - package-ecosystem: gomod
     directories:
       - /
