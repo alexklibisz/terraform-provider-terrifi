@@ -50,6 +50,3 @@ examples/**/terraform.tfstate.*
 examples/**/.terraform/
 examples/**/.terraform.lock.hcl
 examples/**/crash.log
-
-# HIL controller certificate, fetched by testing/hardware/github-runner/rsync.sh
-testing/hardware/github-runner/controller.crt*

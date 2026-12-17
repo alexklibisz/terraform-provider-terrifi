@@ -13,8 +13,8 @@ Read this before approving a fork PR's HIL run, changing the HIL workflows, chan
 | UniFi API key | Repository secret `TERRIFI_HIL_TEST_UNIFI_API_KEY` | Admin access to the HIL test controller |
 | Terraform state credentials | Repository secrets `TERRIFI_HIL_STATE_*` | Read or corrupt the HIL baseline state in a private R2 bucket. The state describes the controller's configuration. |
 | Heartbeat URL | Repository secret `TERRIFI_HIL_HEARTBEAT_URL` | Someone could send fake heartbeats, hiding a broken nightly run |
-| Runner registration token | `.env` on the runner VM and the supervisor's environment, as `ACCESS_TOKEN` | Admin access to this repository, including settings and deletion |
-| Runner VM and HIL network | A Proxmox VM on the HIL network | A foothold for reaching the controller and the HIL network |
+| Runner registration token | The runner infrastructure, outside job containers | Admin access to this repository, including settings and deletion |
+| Runner host and HIL network | Lab hosts maintained outside this repository | A foothold for reaching the controller and the HIL network |
 
 ## Which Code Runs on the Runner
 
@@ -29,7 +29,7 @@ Read this before approving a fork PR's HIL run, changing the HIL workflows, chan
 
 ## How a Run Works
 
-[`ci-hil.yaml`](../../.github/workflows/ci-hil.yaml) decides who may run and routes every event to the reusable [`ci-hil-run.yaml`](../../.github/workflows/ci-hil-run.yaml), which does the work in three jobs on the hardware runner. Each job gets a fresh runner container (see [Runner Hardening](#runner-hardening)).
+[`ci-hil.yaml`](../../.github/workflows/ci-hil.yaml) decides who may run and routes every event to the reusable [`ci-hil-run.yaml`](../../.github/workflows/ci-hil-run.yaml), which does the work in three jobs on the hardware runner. Each job gets a fresh runner container (see [Runner Guarantees](#runner-guarantees)).
 
 ```mermaid
 flowchart TD
@@ -98,14 +98,14 @@ The risk is in the dependencies.
 A Go module update, or a Go toolchain update in `go.mod`, runs third-party code during the build and tests with the UniFi key and network access to the HIL controller, before any maintainer has read it.
 A compromised or malicious upstream release that Dependabot proposes therefore runs on the runner automatically.
 `go.sum` and the checksum database guarantee that every machine gets the same module content, not that the content is safe.
-Dependabot's other ecosystems carry less risk here: GitHub Actions and Terraform baseline updates do not take effect, because the workflow and the baseline come from `main`, and runner image and Compose updates take effect only when a maintainer redeploys the runner.
-The controls listed in [Other Controls on These Runs](#other-controls-on-these-runs) and [Runner Hardening](#runner-hardening) limit what that code can reach, and [Known Gaps](#known-gaps) lists what they do not cover.
+Dependabot's other ecosystems carry less risk here: GitHub Actions and Terraform baseline updates do not take effect, because the workflow and the baseline come from `main`.
+The controls listed in [Other Controls on These Runs](#other-controls-on-these-runs) and [Runner Guarantees](#runner-guarantees) limit what that code can reach, and [Known Gaps](#known-gaps) lists what they do not cover.
 
 Review a Dependabot PR before merging it as you would before approving a fork run, using the checklist below.
 
 ### Before Approving a Fork Run
 
-Approving lets the PR's code run on the runner as the `runner` user, with the UniFi key and network access to the HIL controller. Only approve code you have read.
+Approving lets the PR's code run on the runner as a non-root user, with the UniFi key and network access to the HIL controller. Only approve code you have read.
 
 1. Open the waiting run. Confirm that the head SHA matches the commit you reviewed.
 2. Read the whole diff at that commit. Pay extra attention to anything that executes during the build or tests:
@@ -126,34 +126,15 @@ Approving lets the PR's code run on the runner as the `runner` user, with the Un
 - **Pinned actions:** every action is pinned to a full commit SHA, so a moved tag cannot change the code that runs next to the UniFi key. `actions/checkout` is the only action the HIL jobs use. Dependabot updates the pins.
 - **No Actions caches:** the HIL jobs use no cache actions. Go, Task, and OpenTofu come from the runner image, so PR code cannot write a cache that a trusted run restores.
 
-## Runner Hardening
+## Runner Guarantees
 
-The runner is defined in [`github-runner/`](./github-runner/). It is three Compose services on the runner VM.
+The runner implementation is maintained with the lab hosts outside this repository.
+The workflows rely on these guarantees:
 
-```mermaid
-flowchart TB
-    subgraph vm["Runner VM"]
-        sock[("Docker socket")]
-        supervisor["<b>supervisor</b><br/>supervise.sh<br/>holds ACCESS_TOKEN"]
-        runner["<b>runner</b><br/>one fresh container per job<br/>gets only a single-use JIT config<br/>jobs run as user <code>runner</code>, no sudo"]
-        goproxy["<b>goproxy</b><br/>nginx cache of proxy.golang.org"]
-        sock --- supervisor
-        supervisor -->|docker run --rm| runner
-        runner -->|GOPROXY| goproxy
-    end
-    runner -->|"UniFi API, verified TLS<br/>to unifi.local"| controller["UniFi OS Server"]
-    runner <-->|jobs| github["GitHub Actions"]
-```
-
-- **One fresh container per job:** the runner is ephemeral and exits after a single job. The supervisor then deletes its container with `docker run --rm` and starts a new one from the image. Nothing a job writes, such as Go caches or files under `/home/runner`, reaches the next job. A Docker restart policy would have reused the old container's filesystem.
-- **Token only in the supervisor:** before each job, the supervisor uses the registration token to request a just-in-time (JIT) runner configuration, which registers one ephemeral runner. The runner container gets only that configuration and starts the runner directly as the `runner` user, bypassing the base image's root entrypoint, so the token never enters the container where PR code runs. After the job, the supervisor deletes the runner in case it never ran one.
-- **Docker socket only for the supervisor:** the socket is equivalent to root on the runner VM. The supervisor runs nothing but `supervise.sh`, exposes no ports, and is not on the runner's network. Job containers never get the socket. HIL tests do not need Docker; Docker-based tests run on GitHub-hosted runners.
-- **Non-root jobs without sudo:** the runner and its jobs run as the unprivileged `runner` user. The base image gives that user passwordless sudo, so the Dockerfile removes it and fails the build if it comes back. Root in the container would widen a job's reach toward the runner VM's kernel.
-- **Verified TLS to the controller:** the controller's certificate is self-signed for `unifi.local`. `rsync.sh` fetches it on the maintainer's workstation over Tailscale, which authenticates the controller VM, and `run.sh` builds it into the image as a trusted certificate. The supervisor maps `unifi.local` to the controller's LAN address with `--add-host`, so jobs verify TLS without depending on DNS on the HIL gateway, which the tests change. Something on the HIL network that impersonates the controller cannot get the UniFi key.
-- **Runner VM off the tailnet:** the runner VM does not run Tailscale, so job code cannot reach other tailnet devices. Maintainers reach the VM over SSH through the Proxmox host as a jump host.
-- **Tools from the image:** Go, Task, and OpenTofu are installed in the image, pinned by version. Jobs do not download tools, so no download can be swapped at job time. Dependabot bumps the Go and OpenTofu images.
-- **Shared Go module cache:** runner containers fetch modules through the `goproxy` service, which caches `proxy.golang.org`. Jobs can make it fetch and cache modules, but cannot change what it serves, and Go verifies every module against `go.sum` and the checksum database.
-- **Fine-grained registration token:** the runner uses a fine-grained personal access token scoped to this repository. Its only permission is Administration read and write, plus the required Metadata read. Registering a repository-level runner requires Administration write. GitHub offers a narrower "Self-hosted runners" permission, but only for organization runners.
+- Each job gets a fresh container with a single-use just-in-time (JIT) runner configuration, not the registration token.
+- Jobs run as a non-root user without sudo or access to the Docker socket.
+- The runner image trusts the controller's self-signed certificate so jobs can verify TLS to `unifi.local`.
+- The runner stays off the tailnet.
 
 ## Repository Settings
 
@@ -186,14 +167,15 @@ These are accepted for now. Each one notes what would close it.
 2. **Dependabot updates run without review.** A same-repository Dependabot PR can run updated Go modules with the UniFi key and access to the HIL network before a maintainer reviews them.
    The [Go module cooldown](../../.github/dependabot.yml) gives upstream maintainers time to withdraw compromised releases before Dependabot proposes routine version updates.
    It does not apply to security updates or guarantee that a release is safe.
-3. **The registration token is on the runner VM.** It is in `.env` and the supervisor's environment, never in a runner container. A container escape or a compromised VM can still read it, and its Administration permission includes deleting this repository. Repository-level runners cannot register with anything narrower. Keeping the token off the VM entirely, for example by registering runners from an external service, would close this.
+3. **The registration token is on the runner infrastructure.** It is never in a runner container, but a container escape or a compromised runner host can still read it, and its Administration permission includes deleting this repository. Repository-level runners cannot register with anything narrower. Keeping the token off the runner host entirely, for example by registering runners from an external service, would close this.
 4. **Jobs can read the runner's credentials.** This includes the JIT configuration and the session it opens. They are scoped to this one runner and stop working when GitHub removes it after the job.
-5. **Jobs can reach the module cache.** A job can fill the `goproxy` cache and evict other modules, which only slows later jobs. It cannot change what the cache serves.
+5. **Jobs can reach the shared Go module cache.** A job can fill the cache and evict other modules, which only slows later jobs. It cannot change what the cache serves, and Go verifies every module against `go.sum` and the checksum database.
 6. **Admins can bypass the environment.** The environment allows administrator bypass. Leave it on only while the maintainer is the only administrator.
 
-## Maintenance
+## GitHub Procedures
 
-The runner files live in `~/github-runner` on the runner VM.
+These procedures cover GitHub and the repository.
+Work on the lab hosts, including the runner, the controller, and its certificate, belongs to the lab maintainer.
 
 ### Rotating the Registration Token
 
@@ -202,20 +184,15 @@ The runner files live in `~/github-runner` on the runner VM.
    - Expiration: about a year. Set a reminder to rotate it before then.
    - Repository access: only `terraform-provider-terrifi`.
    - Repository permissions: Administration, read and write. Nothing else.
-2. Wait until no HIL job is running, because `run.sh` recreates the supervisor, which kills an in-flight job.
-3. On the runner VM, replace `ACCESS_TOKEN` in `~/github-runner/.env`, then run `./run.sh` there.
-4. Under Settings, then Actions, then Runners, confirm the runner is listed as Idle.
-5. Run a short manual HIL run twice, starting the second after the first finishes. The second run proves the runner can register again after a job:
+2. Coordinate the token change with the lab maintainer while no HIL job is running.
+3. Under Settings, then Actions, then Runners, confirm the runner is listed as Idle.
+4. Run a short manual HIL run twice, starting the second after the first finishes. The second run proves the runner can register again after a job:
 
    ```sh
    gh workflow run ci-hil.yaml --ref main -f test_filter='^TestAccFirewallGroup_portGroup$'
    ```
 
-6. Revoke the old token.
-
-### When the Controller Certificate Changes
-
-UniFi OS Server can replace its certificate, for example on an upgrade. HIL jobs then fail with `x509: certificate signed by unknown authority`. Run `./rsync.sh` on the workstation to fetch the new certificate, which prints its subject, expiry, and SHA-256 fingerprint. Then run `./run.sh` on the runner VM to trust it.
+5. Revoke the old token.
 
 ### Testing Changes to the Routing
 
@@ -230,15 +207,15 @@ On each PR, check both `CI - HIL` runs, one per event.
 ### Rotating the State Credentials
 
 1. Create a new R2 API token in Cloudflare, scoped to the state bucket.
-2. Update `TERRIFI_HIL_STATE_ACCESS_KEY_ID` and `TERRIFI_HIL_STATE_SECRET_ACCESS_KEY` in the repository secrets, and your local `testing/hardware/terraform/.env`.
+2. Update `TERRIFI_HIL_STATE_ACCESS_KEY_ID` and `TERRIFI_HIL_STATE_SECRET_ACCESS_KEY` in the repository secrets and in any local environment that runs the baseline.
 3. Run a short manual HIL run to confirm the reset still works, then revoke the old token.
 
 ### If a Run Looks Malicious
 
-1. Cancel the run. Stop the runner with `docker compose down` in `~/github-runner` on the runner VM.
+1. Cancel the run. Ask the lab maintainer to stop the runner.
 2. Revoke the registration token, and create a new one.
-3. Rotate the UniFi API key on the UniFi OS Server, and update `TERRIFI_HIL_TEST_UNIFI_API_KEY`.
+3. Coordinate rotation of the UniFi API key with the lab maintainer and update `TERRIFI_HIL_TEST_UNIFI_API_KEY`.
 4. Rotate the state credentials.
 5. Rotate the heartbeat URL if a trusted run may have been affected.
-6. Rebuild the runner from a clean state. Restore a Proxmox snapshot of the VM if one exists. Otherwise, remove the module cache with `docker volume rm terrifi-github-runner_goproxy-cache` and rebuild with `./run.sh`.
+6. Ask the lab maintainer to rebuild the runner from a clean state, including its shared module cache, and to install the new registration token.
 7. Review the repository's audit log, Actions runs, environments, policies, and runner list for changes. Check the UniFi controller's configuration and the Terraform state in R2 as well.
