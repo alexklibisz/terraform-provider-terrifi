@@ -103,6 +103,27 @@ resource "terrifi_firewall_policy" "block_mac" {
 }
 ```
 
+### Match a destination client by fixed IP
+
+Reserve an IP address for the client with `terrifi_client_device.example.fixed_ip` and use that address in `destination.ips`.
+The policy matches the IP address, not the client's MAC address.
+
+```terraform
+resource "terrifi_firewall_policy" "allow_trusted_to_client" {
+  name   = "Allow traffic from Trusted to one IoT client"
+  action = "ALLOW"
+
+  source {
+    zone_id = terrifi_firewall_zone.trusted.id
+  }
+
+  destination {
+    zone_id = terrifi_firewall_zone.iot.id
+    ips     = [terrifi_client_device.example.fixed_ip]
+  }
+}
+```
+
 ### Weekly schedule
 
 ```terraform
@@ -193,7 +214,7 @@ Check any expressions that test these attributes for `null`.
 - `ips` (Set of String) — IP addresses or CIDR ranges to match.
 - `mac_addresses` (Set of String) — MAC addresses to match. **Note:** Currently only supported in the `source` block. The UniFi v2 API uses different enum types for source vs. destination matching targets, and the destination enum does not include `MAC` (see [#69](https://github.com/alexklibisz/terraform-provider-terrifi/issues/69)).
 - `network_ids` (Set of String) — Network IDs to match.
-- `device_ids` (Set of String) — Client device MAC addresses to match. Use the `mac` attribute from `terrifi_client_device` resources.
+- `device_ids` (Set of String) — Client device MAC addresses to match. Supported only in `source`. Use the `mac` attribute from `terrifi_client_device` resources.
 - `port_matching_type` (String) — Port matching type. Valid values: `ANY`, `SPECIFIC`, `OBJECT`. Default: `ANY`. Automatically derived when `port` or `port_group_id` is set.
 - `port` (Number) — Specific port number (when `port_matching_type` is `SPECIFIC`).
 - `port_group_id` (String) — Port group ID (when `port_matching_type` is `OBJECT`).
@@ -202,7 +223,8 @@ Check any expressions that test these attributes for `null`.
 
 At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set. When none is set, the endpoint matches any target.
 
-`device_ids` is supported only in `source`. To match a client in `destination`, use `ips` with its IP address or `network_ids` to match its network.
+The UniFi Network v2 API accepts `CLIENT` as a `matching_target` in `source` but rejects it in `destination` (see [#277](https://github.com/alexklibisz/terraform-provider-terrifi/issues/277)).
+Use `ips` to [match a destination client by fixed IP](#match-a-destination-client-by-fixed-ip) or `network_ids` to match its entire network.
 
 ### Schedule
 
@@ -256,7 +278,7 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 | `source.ips` | Match an IPv4 subnet | ✅ | ✅ |
 | `source.mac_addresses` | Match a client MAC address | ✅ | ✅ |
 | `source.device_ids` | Match a managed client | ✅ | ✅ |
-| `destination.device_ids` | [Reject at plan time](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_destination_test.go) | ✅ | ✅ |
+| `destination.device_ids` | Reject at plan time | ✅ | ✅ |
 | `source.network_ids` | Match source networks | ✅ | ✅ |
 | `destination.network_ids` | Match destination networks | ✅ | ✅ |
 | `destination.port` | Match a specific port | ✅ | ✅ |
@@ -281,7 +303,7 @@ At most one of `ips`, `mac_addresses`, `network_ids`, or `device_ids` may be set
 
 Configuration acceptance tests run on both targets. Rows marked ❌ on both targets have no dedicated acceptance test for that usage.
 
-Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go), [firewall_policy_bool_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_bool_test.go).
+Evidence: [firewall_policy_resource_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_resource_test.go), [firewall_policy_bool_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_bool_test.go), and [firewall_policy_destination_test.go](https://github.com/alexklibisz/terraform-provider-terrifi/blob/main/internal/provider/firewall_policy_destination_test.go).
 
 ## Import
 
