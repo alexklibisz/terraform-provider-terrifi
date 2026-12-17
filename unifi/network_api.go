@@ -118,6 +118,19 @@ func (c *APIClient) CreateNetwork(ctx context.Context, site string, d *Network) 
 	return c.sendNetwork(ctx, http.MethodPost, site, "", d)
 }
 
+// CreateNetworkInZone creates a network with firewall_zone_id set. On
+// zone-based-firewall controllers the stored purpose is derived from the
+// network's firewall zone: a network posted with purpose "guest" but no zone is
+// stored as "corporate" in the Internal zone. Network does not carry the zone,
+// so the field is added to the create payload only.
+func (c *APIClient) CreateNetworkInZone(ctx context.Context, site string, d *Network, zoneID string) (*Network, error) {
+	body := struct {
+		*Network
+		FirewallZoneID string `json:"firewall_zone_id"`
+	}{d, zoneID}
+	return c.sendNetwork(ctx, http.MethodPost, site, "", body)
+}
+
 func (c *APIClient) UpdateNetwork(ctx context.Context, site string, d *Network) (*Network, error) {
 	return c.sendNetwork(ctx, http.MethodPut, site, d.ID, d)
 }

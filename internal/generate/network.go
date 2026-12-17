@@ -5,12 +5,12 @@ import (
 )
 
 // NetworkBlocks generates import + resource blocks for networks.
-// Both corporate and vlan-only networks are included.
+// Corporate, guest, and vlan-only networks are included.
 func NetworkBlocks(networks []unifi.Network) []ResourceBlock {
 	blocks := make([]ResourceBlock, 0, len(networks))
 	for _, n := range networks {
 		switch n.Purpose {
-		case "corporate", "vlan-only":
+		case "corporate", "guest", "vlan-only":
 			// supported
 		default:
 			continue
@@ -34,7 +34,9 @@ func NetworkBlocks(networks []unifi.Network) []ResourceBlock {
 			block.Attributes = append(block.Attributes, Attr{Key: "vlan_id", Value: HCLInt64(*n.VLAN)})
 		}
 
-		if n.Purpose == "corporate" {
+		// Guest networks carry the same subnet and DHCP settings as corporate
+		// networks; vlan-only networks carry none.
+		if n.Purpose == "corporate" || n.Purpose == "guest" {
 			if n.NetworkGroup != nil && *n.NetworkGroup != "" && *n.NetworkGroup != "LAN" {
 				block.Attributes = append(block.Attributes, Attr{Key: "network_group", Value: HCLString(*n.NetworkGroup)})
 			}
@@ -69,6 +71,11 @@ func NetworkBlocks(networks []unifi.Network) []ResourceBlock {
 				if len(dnsServers) > 0 {
 					block.Attributes = append(block.Attributes, Attr{Key: "dhcp_dns", Value: HCLStringList(dnsServers)})
 				}
+			} else if n.DHCPDLeaseTime != nil && *n.DHCPDLeaseTime != 86400 {
+				// A disabled DHCP server still stores a lease time. Emit it so the
+				// schema default (86400) does not plan a change over the stored
+				// value on an imported network.
+				block.Attributes = append(block.Attributes, Attr{Key: "dhcp_lease", Value: HCLInt64(*n.DHCPDLeaseTime)})
 			}
 			if !n.InternetAccessEnabled {
 				block.Attributes = append(block.Attributes, Attr{Key: "internet_access_enabled", Value: HCLBool(false)})
