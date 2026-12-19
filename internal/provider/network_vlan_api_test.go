@@ -22,16 +22,49 @@ func TestAccNetwork_VLANWire(t *testing.T) {
 		name   string
 		fields map[string]any
 	}{
-		{"omit", nil}, {"disabled", map[string]any{"vlan_enabled": false}}, {"null", map[string]any{"vlan_enabled": false, "vlan": nil}}, {"zero", map[string]any{"vlan_enabled": false, "vlan": 0}},
+		{"createOmitted", nil}, {"createDisabled", map[string]any{"vlan_enabled": false}},
+		{"falseKeep", map[string]any{"vlan_enabled": false, "vlan": "same"}},
+		{"falseOne", map[string]any{"vlan_enabled": false, "vlan": 1}},
+		{"falseEmpty", map[string]any{"vlan_enabled": false, "vlan": ""}},
+		{"onlyNull", map[string]any{"vlan": nil}}, {"onlyZero", map[string]any{"vlan": 0}}, {"onlyOne", map[string]any{"vlan": 1}},
+		{"onlyEmpty", map[string]any{"vlan": ""}}, {"bothNull", map[string]any{"vlan": nil, "vlan_enabled": nil}},
+		{"partialFalse", map[string]any{"vlan_enabled": false}},
+		{"control", map[string]any{"vlan_enabled": true, "vlan": "new"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "tfacc-net-" + randomSuffix()
 			v := int64(randomVLAN())
 			sub := fmt.Sprintf("10.%d.%d.1/24", v/256, v%256)
-			manual, group := "manual", "LAN"
-			n, err := c.CreateNetwork(ctx, c.Site, &unifi.Network{Name: &name, Purpose: "corporate", VLANEnabled: true, VLAN: &v, Enabled: true, NetworkGroup: &group, IPSubnet: &sub, SettingPreference: &manual})
-			if err != nil || n == nil || n.ID == "" || n.Name == nil || *n.Name != name {
+			creating := tc.name[:6] == "create"
+			body := map[string]any{"name": name, "purpose": "corporate", "enabled": true, "networkgroup": "LAN", "ip_subnet": sub, "setting_preference": "manual"}
+			if creating {
+				for k, val := range tc.fields {
+					body[k] = val
+				}
+			} else {
+				body["vlan_enabled"] = true
+				body["vlan"] = v
+			}
+			var created struct {
+				Data []struct {
+					ID   string `json:"_id"`
+					Name string `json:"name"`
+				}
+			}
+			if err := c.Do(ctx, "POST", c.NetworkURL(c.Site, ""), body, &created); err != nil {
+				var he *unifi.HTTPError
+				if creating && errors.As(err, &he) && he.StatusCode == 400 {
+					t.Logf("VLANRESULT %s HTTP400", tc.name)
+					return
+				}
 				t.Fatal("create failed")
+			}
+			if len(created.Data) != 1 {
+				t.Fatal("no record")
+			}
+			n := created.Data[0]
+			if n.ID == "" || n.Name != name {
+				t.Fatal("identity mismatch")
 			}
 			defer func() {
 				if c.DeleteNetwork(ctx, c.Site, n.ID, name) != nil {
@@ -46,29 +79,47 @@ func TestAccNetwork_VLANWire(t *testing.T) {
 				}
 				return r.Data[0]
 			}
-			m := read()
-			if fmt.Sprint(m["vlan"]) != fmt.Sprint(v) || m["vlan_enabled"] != true {
-				t.Fatal("not tagged")
-			}
-			delete(m, "vlan")
-			delete(m, "vlan_enabled")
-			for k, val := range tc.fields {
-				m[k] = val
-			}
-			var resp struct{ Meta json.RawMessage }
 			status := "accepted"
-			if err := c.Do(ctx, "PUT", url, m, &resp); err != nil {
-				var he *unifi.HTTPError
-				if !errors.As(err, &he) {
-					t.Fatal("transport error")
+			next := int64(randomVLAN())
+			for next == v {
+				next = int64(randomVLAN())
+			}
+			if !creating {
+				m := read()
+				if fmt.Sprint(m["vlan"]) != fmt.Sprint(v) || m["vlan_enabled"] != true {
+					t.Fatal("not tagged")
 				}
-				status = fmt.Sprintf("HTTP%d", he.StatusCode)
-			} else if unifi.CheckV1Meta(resp.Meta) != nil {
-				status = "rejected"
+				delete(m, "vlan")
+				delete(m, "vlan_enabled")
+				if tc.name == "partialFalse" {
+					m = map[string]any{}
+				}
+				for k, val := range tc.fields {
+					if val == "same" {
+						val = v
+					}
+					if val == "new" {
+						val = next
+					}
+					m[k] = val
+				}
+				var resp struct{ Meta json.RawMessage }
+
+				if err := c.Do(ctx, "PUT", url, m, &resp); err != nil {
+					var he *unifi.HTTPError
+					if !errors.As(err, &he) {
+						t.Fatal("transport error")
+					}
+					status = fmt.Sprintf("HTTP%d", he.StatusCode)
+				} else if unifi.CheckV1Meta(resp.Meta) != nil {
+					status = "rejected"
+				}
 			}
 			got := read()
 			tag := "other"
 			switch fmt.Sprint(got["vlan"]) {
+			case fmt.Sprint(next):
+				tag = "new"
 			case fmt.Sprint(v):
 				tag = "original"
 			case "0":
