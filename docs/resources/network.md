@@ -58,7 +58,7 @@ Omitting `dhcp_dns` leaves it computed from the controller; omission does not cl
 
 ### Optional
 
-- `vlan_id` (Number) — The VLAN ID for the network. Must be between 2 and 4095.
+- `vlan_id` (Number) — The VLAN ID for the network. Must be between 2 and 4095. If omitted, the controller value is retained. Removing `vlan_id` from the configuration does not clear it on the controller.
 - `subnet` (String) — The subnet for the network in CIDR notation (e.g., `192.168.33.0/24`).
 - `network_group` (String) — The network group. Defaults to `LAN`.
 - `dhcp_enabled` (Boolean) — Whether DHCP is enabled on this network. Defaults to `false`.
@@ -83,6 +83,7 @@ Omitting `dhcp_dns` leaves it computed from the controller; omission does not cl
 | `purpose` | Set to `corporate` | ✅ | ✅ |
 | `purpose` | Set to `vlan-only` | ✅ | ✅ |
 | `vlan_id` | Assign a VLAN ID | ✅ | ✅ |
+| `vlan_id` | Remove from the configuration, retain the controller value without drift, and set a new VLAN ID | ✅ | ✅ |
 | `subnet` | Assign an IPv4 subnet | ✅ | ✅ |
 | `network_group` | Set to `LAN` | ✅ | ✅ |
 | `dhcp_enabled` | Set to `true` | ✅ | ✅ |
