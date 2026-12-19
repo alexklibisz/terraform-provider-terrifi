@@ -1073,3 +1073,74 @@ resource "terrifi_network" "test" {
 		},
 	})
 }
+
+// TestAccNetwork_vlanIDRemovalRetainsValue removes vlan_id from the
+// configuration after it was set. The provider keeps the controller's value:
+// the apply succeeds, state and controller keep the VLAN, and later plans are
+// clean. Setting vlan_id again still changes it.
+func TestAccNetwork_vlanIDRemovalRetainsValue(t *testing.T) {
+	name := fmt.Sprintf("tfacc-net-vlan-%s", randomSuffix())
+	vlan := randomVLAN()
+	changed := randomVLAN()
+	for changed == vlan {
+		changed = randomVLAN()
+	}
+	subnet := fmt.Sprintf("10.%d.%d.1/24", vlan/256, vlan%256)
+
+	config := func(name string, vlan int) string {
+		line := ""
+		if vlan != 0 {
+			line = fmt.Sprintf("vlan_id = %d", vlan)
+		}
+		return fmt.Sprintf(`
+resource "terrifi_network" "test" {
+  name    = %q
+  purpose = "corporate"
+  subnet  = %q
+  %s
+}
+`, name, subnet, line)
+	}
+	check := func(want int) resource.TestCheckFunc {
+		return resource.ComposeTestCheckFunc(
+			resource.TestCheckResourceAttr("terrifi_network.test", "vlan_id", fmt.Sprint(want)),
+			func(s *terraform.State) error {
+				_, _, _, n, err := testAccRawNetwork(s, "terrifi_network.test")
+				if err != nil {
+					return err
+				}
+				if n["vlan_enabled"] != true {
+					return fmt.Errorf("controller VLAN tagging is not enabled")
+				}
+				if fmt.Sprint(n["vlan"]) != fmt.Sprint(want) {
+					return fmt.Errorf("controller vlan = %v, want %d", n["vlan"], want)
+				}
+				return nil
+			},
+		)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { preCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config(name, vlan), Check: check(vlan)},
+			// Removing vlan_id alone plans no change.
+			{Config: config(name, 0), PlanOnly: true},
+			// Removing vlan_id together with another change applies cleanly and
+			// keeps the VLAN.
+			{
+				Config: config(name+"-renamed", 0),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("terrifi_network.test", "name", name+"-renamed"),
+					check(vlan),
+				),
+			},
+			{RefreshState: true, Check: check(vlan)},
+			{Config: config(name+"-renamed", 0), PlanOnly: true},
+			// Setting vlan_id again still changes it on the controller.
+			{Config: config(name+"-renamed", changed), Check: check(changed)},
+			{Config: config(name+"-renamed", changed), PlanOnly: true},
+		},
+	})
+}
