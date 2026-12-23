@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -112,8 +113,16 @@ func (r *networkResource) Schema(
 			},
 
 			"vlan_id": schema.Int64Attribute{
-				MarkdownDescription: "The VLAN ID for the network. Must be between 2 and 4095.",
-				Optional:            true,
+				MarkdownDescription: "The VLAN ID for the network. Must be between 2 and 4095. " +
+					"If omitted, the controller value is retained. " +
+					"Removing `vlan_id` from the configuration does not clear it on the controller.",
+				Optional: true,
+				// applyPlanToState skips null values, so omitting vlan_id keeps
+				// the stored value. Omission must plan that value, not null.
+				Computed: true,
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 				Validators: []validator.Int64{
 					int64validator.Between(2, 4095),
 				},
@@ -474,7 +483,7 @@ func (r *networkResource) modelToAPI(ctx context.Context, m *networkResourceMode
 		net.Name = &name
 	}
 
-	if !m.VLANId.IsNull() {
+	if !m.VLANId.IsNull() && !m.VLANId.IsUnknown() {
 		vlan := m.VLANId.ValueInt64()
 		net.VLAN = &vlan
 		if vlan > 0 {

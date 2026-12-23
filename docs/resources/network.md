@@ -45,6 +45,9 @@ Updates preserve controller settings this resource does not manage, including mD
 Corporate network updates select manual settings mode so the controller does not recompute managed DHCP settings.
 Attributes with schema defaults, such as `dhcp_enabled`, continue to use those defaults when omitted.
 
+Removing `vlan_id` from the configuration keeps the existing VLAN assignment on the controller.
+To move the network to another VLAN, specify the new ID.
+
 Shortening `dhcp_dns` clears the removed entries.
 Setting `dhcp_dns = []` clears all custom DNS servers and retains an empty list in Terraform state through refresh.
 Omitting `dhcp_dns` leaves it computed from the controller; omission does not clear an existing list.
@@ -83,6 +86,7 @@ Omitting `dhcp_dns` leaves it computed from the controller; omission does not cl
 | `purpose` | Set to `corporate` | ✅ | ✅ |
 | `purpose` | Set to `vlan-only` | ✅ | ✅ |
 | `vlan_id` | Assign a VLAN ID | ✅ | ✅ |
+| `vlan_id` | Remove from the configuration, retain the controller value without drift, and set a new VLAN ID | ✅ | ✅ |
 | `subnet` | Assign an IPv4 subnet | ✅ | ✅ |
 | `network_group` | Set to `LAN` | ✅ | ✅ |
 | `dhcp_enabled` | Set to `true` | ✅ | ✅ |
