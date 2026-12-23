@@ -1,6 +1,9 @@
 package unifi
 
 // WLAN is the local controller API contract.
+//
+// Pointer fields are optional settings: nil omits the key, so creates use the
+// controller default and updates keep the stored value.
 type WLAN struct {
 	ScheduleWithDuration        []WLANScheduleWithDuration `json:"schedule_with_duration,omitempty"`
 	ID                          string                     `json:"_id,omitempty"`
@@ -23,4 +26,11 @@ type WLAN struct {
 	WPA3Transition              bool                       `json:"wpa3_transition"`
 	WPAMode                     string                     `json:"wpa_mode,omitempty"`
 	XPassphrase                 string                     `json:"x_passphrase,omitempty"`
+
+	BssTransition           *bool `json:"bss_transition,omitempty"`
+	FastRoamingEnabled      *bool `json:"fast_roaming_enabled,omitempty"`
+	L2Isolation             *bool `json:"l2_isolation,omitempty"`
+	MulticastEnhanceEnabled *bool `json:"mcastenhance_enabled,omitempty"`
+	ProxyArp                *bool `json:"proxy_arp,omitempty"`
+	UapsdEnabled            *bool `json:"uapsd_enabled,omitempty"`
 }

@@ -77,6 +77,26 @@ resource "terrifi_wlan" "maintenance" {
 }
 ```
 
+### Advanced settings
+
+`l2_isolation`, `multicast_enhance`, `proxy_arp`, `bss_transition`, `uapsd` and `fast_roaming` are the advanced client and roaming settings. Unlike the other booleans on this resource they have no provider default: where one is written, Terraform sends it on every create and update and so keeps it at that value; where one is omitted, the controller's value is used on create and left alone on update.
+
+That is deliberate for `bss_transition`, `uapsd` and `fast_roaming`, whose controller defaults depend on the access point and its model, so there is no safe value for the provider to assume. A setting the controller does not report reads as `false`, which is what an absent key means for these fields.
+
+```terraform
+resource "terrifi_wlan" "iot" {
+  name       = "IoT"
+  passphrase = var.wifi_passphrase
+  network_id = terrifi_network.iot.id
+  security   = "wpapsk"
+
+  # Written here, so Terraform keeps them at these values.
+  l2_isolation      = true
+  multicast_enhance = false
+  fast_roaming      = true
+}
+```
+
 ## Schema
 
 ### Required
@@ -96,6 +116,12 @@ resource "terrifi_wlan" "maintenance" {
 - `wpa3_transition` (Boolean) — Whether to enable WPA3 transition mode (WPA2/WPA3 mixed). Defaults to `false`.
 - `application` (String) — The application type. Must be `standard`, `hotspot`, or `iot`. `hotspot` enables guest behavior (captive portal); `iot` enables IoT-optimized behavior. Defaults to `standard`.
 - `optimize_iot_connectivity` (Boolean) — Enable IoT-specific radio optimizations that improve connection reliability for IoT devices. Only meaningful when `application = "iot"`. Defaults to `false`. See [IoT band selection](#iot-band-selection).
+- `l2_isolation` (Boolean) — Whether to block communication at layer 2 between wireless clients on this WLAN (client isolation). Omitted, the controller's value is used on create and kept on update. See [Advanced settings](#advanced-settings).
+- `multicast_enhance` (Boolean) — Whether to enable multicast enhancement (IGMPv3 snooping, which sends multicast as unicast to clients). Omitted, the controller's value is used on create and kept on update.
+- `proxy_arp` (Boolean) — Whether the access point answers ARP requests on behalf of its clients. Omitted, the controller's value is used on create and kept on update.
+- `bss_transition` (Boolean) — Whether to advertise BSS transition management, which helps clients roam between access points. Omitted, the controller's value is used on create and kept on update.
+- `uapsd` (Boolean) — Whether to enable Unscheduled Automatic Power Save Delivery (U-APSD) for battery-powered clients. Omitted, the controller's value is used on create and kept on update.
+- `fast_roaming` (Boolean) — Whether to enable fast roaming between access points (802.11r). Omitted, the controller's value is used on create and kept on update.
 - `site` (String) — The site to associate the WLAN with. Defaults to the provider site. Changing this forces a new resource.
 
 ### Read-Only
@@ -132,6 +158,18 @@ resource "terrifi_wlan" "maintenance" {
 | `application` | Set to `iot` | ✅ | ✅ |
 | `optimize_iot_connectivity` | Enable for an IoT WLAN | ✅ | ✅ |
 | `optimize_iot_connectivity` | Disable for an IoT WLAN | ✅ | ✅ |
+| `l2_isolation` | Set explicitly, then flip it | ✅ | ✅ |
+| `l2_isolation` | Omit to keep the controller's value | ✅ | ✅ |
+| `multicast_enhance` | Set explicitly, then flip it | ✅ | ✅ |
+| `multicast_enhance` | Omit to keep the controller's value | ✅ | ✅ |
+| `proxy_arp` | Set explicitly, then flip it | ✅ | ✅ |
+| `proxy_arp` | Omit to keep the controller's value | ✅ | ✅ |
+| `bss_transition` | Set explicitly, then flip it | ✅ | ✅ |
+| `bss_transition` | Omit to keep the controller's value | ✅ | ✅ |
+| `uapsd` | Set explicitly, then flip it | ✅ | ✅ |
+| `uapsd` | Omit to keep the controller's value | ✅ | ✅ |
+| `fast_roaming` | Set explicitly, then flip it | ✅ | ✅ |
+| `fast_roaming` | Omit to keep the controller's value | ✅ | ✅ |
 
 WLAN acceptance tests run on both controller targets. Simulated coverage verifies saved WLAN configuration; it does not validate broadcasting an SSID or connecting wireless clients.
 
