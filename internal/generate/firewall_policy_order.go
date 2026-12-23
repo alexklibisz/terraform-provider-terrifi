@@ -83,6 +83,10 @@ func FirewallPolicyOrderBlocks(policies []*unifi.FirewallPolicy) []ResourceBlock
 		blocks = append(blocks, block)
 	}
 
+	// Sort zone pairs before assigning suffixes to duplicate resource names.
+	sort.Slice(blocks, func(i, j int) bool {
+		return blocks[i].ImportID < blocks[j].ImportID
+	})
 	DeduplicateNames(blocks)
 	return blocks
 }
