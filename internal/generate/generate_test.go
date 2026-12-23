@@ -59,6 +59,21 @@ func TestDeduplicateNames(t *testing.T) {
 	assert.Equal(t, "foo_3", blocks[3].ResourceName)
 }
 
+func TestDeduplicateNames_suffixedCollision(t *testing.T) {
+	// "Foo!" normalizes like "Foo", so the suffix it earns must not shadow the
+	// block whose own name already is the suffixed form.
+	blocks := []ResourceBlock{
+		{ResourceName: ToTerraformName("Foo")},
+		{ResourceName: ToTerraformName("Foo!")},
+		{ResourceName: ToTerraformName("Foo_2")},
+	}
+	DeduplicateNames(blocks)
+
+	assert.Equal(t, "foo", blocks[0].ResourceName)
+	assert.Equal(t, "foo_3", blocks[1].ResourceName)
+	assert.Equal(t, "foo_2", blocks[2].ResourceName)
+}
+
 // ---------------------------------------------------------------------------
 // HCL helpers
 // ---------------------------------------------------------------------------
@@ -71,6 +86,16 @@ func TestHCLFormatters(t *testing.T) {
 	assert.Equal(t, "42", HCLInt64(42))
 	assert.Equal(t, `["a", "b"]`, HCLStringList([]string{"a", "b"}))
 	assert.Equal(t, "[]", HCLStringList(nil))
+}
+
+func TestHCLFormatters_escapesTemplateMarkers(t *testing.T) {
+	// HCL reads ${ and %{ inside a quoted string as interpolation/directive
+	// markers, so a controller value containing them must be escaped to
+	// round-trip literally.
+	assert.Equal(t, `"Guest $${1+1}"`, HCLString("Guest ${1+1}"))
+	assert.Equal(t, `"Guest %%{ if true }"`, HCLString("Guest %{ if true }"))
+	assert.Equal(t, `["a $${b}", "c %%{d}"]`, HCLStringList([]string{"a ${b}", "c %{d}"}))
+	assert.Equal(t, `"plain"`, HCLString("plain"))
 }
 
 // ---------------------------------------------------------------------------
@@ -699,6 +724,43 @@ func TestNetworkBlocks(t *testing.T) {
 	assert.Equal(t, "false", attrs["internet_access_enabled"])
 }
 
+func TestNetworkBlocks_leaseWhenDHCPDisabled(t *testing.T) {
+	// A network with the DHCP server off still stores a lease time. Omitting it
+	// would let the schema default (86400) plan a change over the stored value.
+	name := "Guest"
+	subnet := "192.168.50.0/24"
+	lease := int64(3600)
+
+	blocks := NetworkBlocks([]unifi.Network{{
+		ID:             "net1",
+		Purpose:        "guest",
+		Name:           &name,
+		IPSubnet:       &subnet,
+		DHCPDEnabled:   false,
+		DHCPDLeaseTime: &lease,
+	}})
+	require.Len(t, blocks, 1)
+
+	attrs := attrMapFromBlock(blocks[0])
+	assert.Equal(t, "3600", attrs["dhcp_lease"])
+	assert.Equal(t, `"192.168.50.0/24"`, attrs["subnet"])
+	_, hasEnabled := attrs["dhcp_enabled"]
+	assert.False(t, hasEnabled)
+
+	// A default lease stays omitted so ordinary imports keep no diff either way.
+	defaultLease := int64(86400)
+	blocks = NetworkBlocks([]unifi.Network{{
+		ID:             "net2",
+		Purpose:        "guest",
+		Name:           &name,
+		DHCPDEnabled:   false,
+		DHCPDLeaseTime: &defaultLease,
+	}})
+	require.Len(t, blocks, 1)
+	_, hasLease := attrMapFromBlock(blocks[0])["dhcp_lease"]
+	assert.False(t, hasLease)
+}
+
 func TestNetworkBlocks_defaults(t *testing.T) {
 	name := "Simple"
 	networks := []unifi.Network{
@@ -890,4 +952,45 @@ func nestedAttrMap(nb NestedBlock) map[string]string {
 		m[a.Key] = a.Value
 	}
 	return m
+}
+
+// TestNetworkBlocks_guest emits guest networks with their subnet and DHCP
+// settings, like corporate networks.
+func TestNetworkBlocks_guest(t *testing.T) {
+	name := "Guests"
+	vlan := int64(70)
+	subnet := "192.168.70.1/24"
+	start := "192.168.70.6"
+	stop := "192.168.70.254"
+	lease := int64(3600)
+
+	blocks := NetworkBlocks([]unifi.Network{{
+		ID:                    "guest1",
+		Purpose:               "guest",
+		Name:                  &name,
+		VLAN:                  &vlan,
+		IPSubnet:              &subnet,
+		DHCPDEnabled:          true,
+		DHCPDStart:            &start,
+		DHCPDStop:             &stop,
+		DHCPDLeaseTime:        &lease,
+		DHCPDDNS1:             "1.1.1.1",
+		InternetAccessEnabled: false,
+	}})
+	require.Len(t, blocks, 1)
+
+	b := blocks[0]
+	assert.Equal(t, "terrifi_network", b.ResourceType)
+	assert.Equal(t, "guests", b.ResourceName)
+	assert.Equal(t, "guest1", b.ImportID)
+	attrs := attrMapFromBlock(b)
+	assert.Equal(t, `"guest"`, attrs["purpose"])
+	assert.Equal(t, "70", attrs["vlan_id"])
+	assert.Equal(t, `"192.168.70.1/24"`, attrs["subnet"])
+	assert.Equal(t, "true", attrs["dhcp_enabled"])
+	assert.Equal(t, `"192.168.70.6"`, attrs["dhcp_start"])
+	assert.Equal(t, `"192.168.70.254"`, attrs["dhcp_stop"])
+	assert.Equal(t, "3600", attrs["dhcp_lease"])
+	assert.Equal(t, `["1.1.1.1"]`, attrs["dhcp_dns"])
+	assert.Equal(t, "false", attrs["internet_access_enabled"])
 }
