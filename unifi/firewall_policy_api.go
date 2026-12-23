@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 // firewallPolicyCreateRequest is the payload for POST /v2/api/site/{site}/firewall-policies.
@@ -51,6 +52,21 @@ type firewallPolicyEndpointRequest struct {
 	MatchOppositeIPs   *bool    `json:"match_opposite_ips,omitempty"`
 	// NETWORK targets use their own invert flag instead of match_opposite_ips.
 	MatchOppositeNetworks *bool `json:"match_opposite_networks,omitempty"`
+	// Ports is a port list or range. It is sent in the "port" field as one
+	// comma-separated string, as the controller stores it, and takes the place
+	// of Port, which is sent as a number.
+	Ports []string `json:"-"`
+}
+
+func (ep firewallPolicyEndpointRequest) MarshalJSON() ([]byte, error) {
+	type plain firewallPolicyEndpointRequest
+	if len(ep.Ports) == 0 {
+		return json.Marshal(plain(ep))
+	}
+	return json.Marshal(struct {
+		plain
+		Port string `json:"port"`
+	}{plain: plain(ep), Port: strings.Join(ep.Ports, ",")})
 }
 
 // FirewallPolicyScheduleRequest is the schedule nested object.
@@ -158,6 +174,8 @@ type FirewallPolicyResponse struct {
 	ConnectionStateType string                          `json:"connection_state_type"`
 	ConnectionStates    []string                        `json:"connection_states"`
 	CreateAllowRespond  bool                            `json:"create_allow_respond"`
+	ICMPTypename        string                          `json:"icmp_typename"`
+	ICMPV6Typename      string                          `json:"icmp_v6_typename"`
 	Logging             bool                            `json:"logging"`
 	MatchIPSec          bool                            `json:"match_ip_sec"`
 	Predefined          bool                            `json:"predefined"`
@@ -201,6 +219,8 @@ func (r *FirewallPolicyResponse) ToPolicy() *FirewallPolicy {
 		ConnectionStateType: r.ConnectionStateType,
 		ConnectionStates:    r.ConnectionStates,
 		CreateAllowRespond:  r.CreateAllowRespond,
+		ICMPTypename:        r.ICMPTypename,
+		ICMPV6Typename:      r.ICMPV6Typename,
 		Logging:             r.Logging,
 		MatchIPSec:          r.MatchIPSec,
 		Predefined:          r.Predefined,
@@ -247,6 +267,27 @@ func (ep *FirewallPolicyEndpointResponse) ParsePort() *int64 {
 	return nil
 }
 
+// ParsePorts returns the entries of a port value that is not a single port
+// number, such as a list ("80,443") or a range ("8000-8100").
+// Entries are returned as stored, so an update writes back even values the
+// provider does not recognize.
+func (ep *FirewallPolicyEndpointResponse) ParsePorts() []string {
+	if ep.ParsePort() != nil {
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(ep.Port, &s); err != nil {
+		return nil
+	}
+	var ports []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			ports = append(ports, p)
+		}
+	}
+	return ports
+}
+
 func (ep *FirewallPolicyEndpointResponse) ToSource() *FirewallPolicySource {
 	return &FirewallPolicySource{
 		ZoneID:             ep.ZoneID,
@@ -254,6 +295,7 @@ func (ep *FirewallPolicyEndpointResponse) ToSource() *FirewallPolicySource {
 		IPs:                ep.ResolveIPs(),
 		PortMatchingType:   ep.PortMatchingType,
 		Port:               ep.ParsePort(),
+		Ports:              ep.ParsePorts(),
 		PortGroupID:        ep.PortGroupID,
 		MatchOppositePorts: ep.MatchOppositePorts,
 		MatchOppositeIPs:   ep.ResolveMatchOpposite(),
@@ -267,6 +309,7 @@ func (ep *FirewallPolicyEndpointResponse) ToDestination() *FirewallPolicyDestina
 		IPs:                ep.ResolveIPs(),
 		PortMatchingType:   ep.PortMatchingType,
 		Port:               ep.ParsePort(),
+		Ports:              ep.ParsePorts(),
 		PortGroupID:        ep.PortGroupID,
 		MatchOppositePorts: ep.MatchOppositePorts,
 		MatchOppositeIPs:   ep.ResolveMatchOpposite(),
@@ -325,10 +368,12 @@ func BuildFirewallPolicyCreateRequest(d *FirewallPolicy, schedOverride *Firewall
 
 	if d.Source != nil {
 		req.Source = BuildEndpointRequest(d.Source.ZoneID, d.Source.MatchingTarget, d.Source.IPs, d.Source.PortMatchingType, d.Source.Port, d.Source.PortGroupID, d.Source.MatchOppositePorts, d.Source.MatchOppositeIPs)
+		req.Source.setPorts(d.Source.Ports)
 	}
 
 	if d.Destination != nil {
 		req.Destination = BuildEndpointRequest(d.Destination.ZoneID, d.Destination.MatchingTarget, d.Destination.IPs, d.Destination.PortMatchingType, d.Destination.Port, d.Destination.PortGroupID, d.Destination.MatchOppositePorts, d.Destination.MatchOppositeIPs)
+		req.Destination.setPorts(d.Destination.Ports)
 	}
 
 	if schedOverride != nil {
@@ -387,6 +432,17 @@ func BuildEndpointRequest(zoneID, matchingTarget string, ips []string, portMatch
 		ep.IPs = ips
 	}
 	return ep
+}
+
+// setPorts adds a port list or range to the endpoint.
+// Like a single port, it derives SPECIFIC, and a port group takes precedence
+// over it.
+func (ep *firewallPolicyEndpointRequest) setPorts(ports []string) {
+	if len(ports) == 0 || ep.PortGroupID != "" {
+		return
+	}
+	ep.Ports = ports
+	ep.PortMatchingType = "SPECIFIC"
 }
 
 func BoolPtr(b bool) *bool { return &b }

@@ -30,6 +30,7 @@ func firewallPolicyEndpointValue(field string, value types.Set) types.Object {
 		"device_ids":           types.SetNull(types.StringType),
 		"port_matching_type":   types.StringNull(),
 		"port":                 types.Int64Null(),
+		"ports":                types.SetNull(types.StringType),
 		"port_group_id":        types.StringNull(),
 		"match_opposite_ports": types.BoolNull(),
 		"match_opposite_ips":   types.BoolNull(),

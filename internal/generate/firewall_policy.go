@@ -49,11 +49,18 @@ func FirewallPolicyBlocks(policies []*unifi.FirewallPolicy) []ResourceBlock {
 		if p.CreateAllowRespond {
 			block.Attributes = append(block.Attributes, Attr{Key: "create_allow_respond", Value: HCLBool(true)})
 		}
+		// ANY is the controller's value for policies without an ICMP type.
+		if p.ICMPTypename != "" && p.ICMPTypename != "ANY" {
+			block.Attributes = append(block.Attributes, Attr{Key: "icmp_typename", Value: HCLString(p.ICMPTypename)})
+		}
+		if p.ICMPV6Typename != "" && p.ICMPV6Typename != "ANY" {
+			block.Attributes = append(block.Attributes, Attr{Key: "icmp_v6_typename", Value: HCLString(p.ICMPV6Typename)})
+		}
 		if p.Source != nil {
-			block.Blocks = append(block.Blocks, buildEndpointBlock("source", p.Source.ZoneID, p.Source.MatchingTarget, p.Source.IPs, p.Source.PortMatchingType, p.Source.Port, p.Source.PortGroupID, p.Source.MatchOppositePorts, p.Source.MatchOppositeIPs))
+			block.Blocks = append(block.Blocks, buildEndpointBlock("source", p.Source.ZoneID, p.Source.MatchingTarget, p.Source.IPs, p.Source.PortMatchingType, p.Source.Port, p.Source.Ports, p.Source.PortGroupID, p.Source.MatchOppositePorts, p.Source.MatchOppositeIPs))
 		}
 		if p.Destination != nil {
-			block.Blocks = append(block.Blocks, buildEndpointBlock("destination", p.Destination.ZoneID, p.Destination.MatchingTarget, p.Destination.IPs, p.Destination.PortMatchingType, p.Destination.Port, p.Destination.PortGroupID, p.Destination.MatchOppositePorts, p.Destination.MatchOppositeIPs))
+			block.Blocks = append(block.Blocks, buildEndpointBlock("destination", p.Destination.ZoneID, p.Destination.MatchingTarget, p.Destination.IPs, p.Destination.PortMatchingType, p.Destination.Port, p.Destination.Ports, p.Destination.PortGroupID, p.Destination.MatchOppositePorts, p.Destination.MatchOppositeIPs))
 		}
 
 		if p.Schedule != nil && p.Schedule.Mode != "" && p.Schedule.Mode != "ALWAYS" {
@@ -66,7 +73,7 @@ func FirewallPolicyBlocks(policies []*unifi.FirewallPolicy) []ResourceBlock {
 	return blocks
 }
 
-func buildEndpointBlock(name, zoneID, matchingTarget string, ips []string, portMatchingType string, port *int64, portGroupID string, matchOppositePorts, matchOppositeIPs bool) NestedBlock {
+func buildEndpointBlock(name, zoneID, matchingTarget string, ips []string, portMatchingType string, port *int64, ports []string, portGroupID string, matchOppositePorts, matchOppositeIPs bool) NestedBlock {
 	nb := NestedBlock{Name: name}
 
 	nb.Attributes = append(nb.Attributes, Attr{
@@ -101,6 +108,9 @@ func buildEndpointBlock(name, zoneID, matchingTarget string, ips []string, portM
 	}
 	if port != nil {
 		nb.Attributes = append(nb.Attributes, Attr{Key: "port", Value: HCLInt64(*port)})
+	}
+	if len(ports) > 0 {
+		nb.Attributes = append(nb.Attributes, Attr{Key: "ports", Value: HCLStringList(ports)})
 	}
 	if portGroupID != "" {
 		nb.Attributes = append(nb.Attributes, Attr{Key: "port_group_id", Value: HCLString(portGroupID)})
