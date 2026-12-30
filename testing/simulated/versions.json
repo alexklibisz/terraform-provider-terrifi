@@ -1,8 +1,8 @@
 {
   "os_server": {
-    "version": "6.0.24",
-    "url": "https://fw-download.ubnt.com/data/unifi-os-server/e092-linux-x64-6.0.24-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64",
-    "sha256": "521b5ba4c627ad8a67e847a7bc935927db98892c2f93188a8f88f803df1cbcd4",
+    "version": "6.0.27",
+    "url": "https://fw-download.ubnt.com/data/unifi-os-server/dfa9-linux-x64-6.0.27-e48ba1cc-6d25-52a0-a95b-bc97d6e517cf.27-x64",
+    "sha256": "89838fc8c844469d536412e7a857feb2b3e73057bc5028011331f16135abce1a",
     "baseline_network": "10.6.109-36013-1"
   },
   "debs": [
@@ -13,8 +13,8 @@
     },
     {
       "product": "unifi",
-      "version": "11.1.65-38186-1",
-      "sha256": "33b57f459134cea86f0f5771aeed8ad4a791d828bd397239cbcec0c08100137d"
+      "version": "11.1.69-38193-1",
+      "sha256": "5c130a2688675237318ca3395137163c2b2f0887be42f258e9f1d1c0a6508cf3"
     }
   ]
 }
